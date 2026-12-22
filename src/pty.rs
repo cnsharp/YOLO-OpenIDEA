@@ -82,7 +82,12 @@ pub fn spawn(text: &str, ctx: &Invocation, store: &mut PtyStore) {
     let watcher = format!(
         "W='{ctrl}';(last='';while :;do IFS=' ' read -r c r<\"$W\" 2>/dev/null;if [ -n \"$c\" ] && [ \"$c\" != \"$last\" ];then stty cols \"$c\" rows \"$r\" 2>/dev/null;last=\"$c\";fi;sleep 0.2;done)&"
     );
-    let inner = format!("{watcher} exec {program} {}", args.join(" "));
+    // `script` forces TERM=dumb when it starts with no TERM in the inherited
+    // environment (the plugin host has none), and agent TUIs then disable
+    // colour — rendering everything black & white. Set a colour TERM both on
+    // the spawned command (so script sees it) and in the inner shell (belt and
+    // braces). 256color matches the xterm.js panel.
+    let inner = format!("export TERM=xterm-256color; {watcher} exec {program} {}", args.join(" "));
 
     let mut cmd = host::Command::new("/usr/bin/script");
     cmd = cmd.arg("-q").arg("-F").arg("/dev/null")
