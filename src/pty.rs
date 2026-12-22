@@ -1,0 +1,202 @@
+//! Self-hosted PTY channel.
+//!
+//! The IDE's web-frame PTY bridge caps in-flight output at 256 KB and kills a
+//! session on a burst (resume history replay hits it immediately). This module
+//! bypasses that bridge: it starts the agent under `script -q -F /dev/null`
+//! (a real PTY with immediate flush) via the SDK's `start_stream` (4 MiB
+//! buffer), polls the child on self-rescheduling timers, and pushes output to
+//! the panel with `post_view_message` (8 MiB cap). The panel keeps rendering
+//! with xterm.js — only the transport changes.
+//!
+//! Timer protocol: `sptySpawn` (from a window view message) schedules a timer
+//! whose id is `poll:<sid>`; each fire polls the child, forwards chunks, and
+//! re-schedules itself. Because the timer was first scheduled inside a window
+//! view message, the invocation carries the client and `post_view_message`
+//! targets that window.
+
+use std::collections::HashMap;
+
+use openidea_plugin::host;
+use openidea_plugin::Invocation;
+use serde_json::{Value, json};
+
+/// One self-hosted PTY session.
+pub struct Pty {
+    pub child: host::Child,
+    pub timer: String,
+    pub ctrl_path: String,
+    pub started: bool,
+}
+
+/// All live sessions plus the timer-id → session-id index.
+#[derive(Default)]
+pub struct PtyStore {
+    pub ptys: HashMap<String, Pty>,
+    pub timers: HashMap<String, String>,
+}
+
+/// Max bytes to drain per `poll` call. SDK caps each stream at 1 MiB; 512 KiB
+/// keeps a single chunk comfortably within the 8 MiB view-message cap.
+const POLL_BYTES: u32 = 512 * 1024;
+/// Max chunks drained in one timer fire (keeps the call well under 5 s).
+const MAX_CHUNKS_PER_FIRE: usize = 8;
+/// Timer interval. SDK minimum is 250 ms.
+const TIMER_MS: u32 = 250;
+
+fn send(sid: &str, msg: Value) {
+    // serde_json escapes control chars (ANSI, arrow keys) losslessly; the
+    // hand-rolled escape_json in lib.rs does not.
+    let _ = host::post_view_message("yolo", &msg.to_string());
+    let _ = sid;
+}
+
+fn err_msg(sid: &str, error: &str) {
+    send(sid, json!({ "op": "sptyError", "sessionId": sid, "error": error }));
+}
+
+/// Parse a JSON view message and start a PTY. `text` is the raw view message.
+pub fn spawn(text: &str, ctx: &Invocation, store: &mut PtyStore) {
+    let v: Value = match serde_json::from_str(text) {
+        Ok(v) => v,
+        Err(e) => { err_msg("", &format!("invalid JSON: {e}")); return; }
+    };
+    let sid = v.get("sessionId").and_then(Value::as_str).unwrap_or_default().to_string();
+    if sid.is_empty() { err_msg("", "missing sessionId"); return; }
+    let program = v.get("program").and_then(Value::as_str).unwrap_or("zsh").to_string();
+    let args: Vec<String> = v.get("args").and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+        .unwrap_or_default();
+    let cols = v.get("cols").and_then(Value::as_u64).unwrap_or(100) as u32;
+    let rows = v.get("rows").and_then(Value::as_u64).unwrap_or(28) as u32;
+
+    if store.ptys.contains_key(&sid) {
+        // Already running — ignore duplicate spawn.
+        return;
+    }
+
+    // `args` is [loginArgs..., "-c", cmdLine] produced by bridge.js. Rebuild
+    // the inner command: a background stty watcher (reads the ctrl file and
+    // applies SIGWINCH on change), then exec the shell with the original args.
+    let ctrl = format!("{}/yolo-pty-{}.ctl", host::fs::plugin_dir().unwrap_or_else(|_| "/tmp".into()), sid);
+    let _ = host::fs::write_file(&ctrl, &format!("{cols} {rows}\n"));
+    let watcher = format!(
+        "W='{ctrl}';(last='';while :;do IFS=' ' read -r c r<\"$W\" 2>/dev/null;if [ -n \"$c\" ] && [ \"$c\" != \"$last\" ];then stty cols \"$c\" rows \"$r\" 2>/dev/null;last=\"$c\";fi;sleep 0.2;done)&"
+    );
+    let inner = format!("{watcher} exec {program} {}", args.join(" "));
+
+    let mut cmd = host::Command::new("/usr/bin/script");
+    cmd = cmd.arg("-q").arg("-F").arg("/dev/null")
+        .arg("/bin/sh").arg("-c").arg(&inner);
+    cmd = cmd.env("BASH_SILENCE_DEPRECATION_WARNING", "1");
+
+    let opts = host::ProcessOptions {
+        max_output_bytes: Some(128 << 20),
+        buffer_bytes: Some(4 << 20),
+    };
+    let child = match host::start_stream(&cmd, None, Some(opts)) {
+        Ok(c) => c,
+        Err(e) => { err_msg(&sid, &format!("spawn failed: {e}")); return; }
+    };
+
+    let timer = format!("poll:{sid}");
+    store.timers.insert(timer.clone(), sid.clone());
+    store.ptys.insert(sid.clone(), Pty {
+        child, timer: timer.clone(), ctrl_path: ctrl, started: false,
+    });
+
+    if let Err(e) = host::schedule(&timer, TIMER_MS) {
+        err_msg(&sid, &format!("schedule failed: {e}"));
+        return;
+    }
+    let _ = ctx; // client is captured by schedule from this window view message
+}
+
+/// Drain output for the session whose timer just fired.
+pub fn on_timer(timer_id: &str, store: &mut PtyStore) {
+    let Some(sid) = store.timers.get(timer_id).cloned() else { return };
+    let mut finished = false;
+    let mut first = false;
+    let mut chunks = 0usize;
+    loop {
+        let Some(pty) = store.ptys.get(&sid) else { return };
+        let chunk = match pty.child.poll(POLL_BYTES) {
+            Ok(c) => c,
+            Err(e) => { err_msg(&sid, &format!("poll failed: {e}")); finished = true; break; }
+        };
+        if !chunk.stdout.is_empty() {
+            if !pty.started { first = true; }
+            send(&sid, json!({ "op": "sptyData", "sessionId": sid, "data": chunk.stdout }));
+        }
+        if !chunk.stderr.is_empty() {
+            if !pty.started { first = true; }
+            send(&sid, json!({ "op": "sptyData", "sessionId": sid, "data": chunk.stderr }));
+        }
+        chunks += 1;
+        if chunk.status.is_some() {
+            send(&sid, json!({ "op": "sptyExit", "sessionId": sid, "code": chunk.status }));
+            finished = true;
+            break;
+        }
+        if chunk.stdout.is_empty() && chunk.stderr.is_empty() || chunks >= MAX_CHUNKS_PER_FIRE {
+            break;
+        }
+    }
+    if first {
+        if let Some(pty) = store.ptys.get_mut(&sid) { pty.started = true; }
+        send(&sid, json!({ "op": "sptyStarted", "sessionId": sid }));
+    }
+    if finished {
+        cleanup(&sid, store);
+        return;
+    }
+    // Self-reschedule to keep the window's client attached.
+    if let Err(e) = host::schedule(timer_id, TIMER_MS) {
+        err_msg(&sid, &format!("reschedule failed: {e}"));
+        cleanup(&sid, store);
+    }
+}
+
+/// Live input from the panel (view message, no timer).
+pub fn input(text: &str, store: &mut PtyStore) {
+    let v: Value = match serde_json::from_str(text) { Ok(v) => v, Err(_) => return };
+    let sid = v.get("sessionId").and_then(Value::as_str).unwrap_or_default();
+    let data = v.get("data").and_then(Value::as_str).unwrap_or_default();
+    if sid.is_empty() || data.is_empty() { return; }
+    if let Some(pty) = store.ptys.get(sid) {
+        if let Err(e) = pty.child.write(data) {
+            err_msg(sid, &format!("write failed: {e}"));
+        }
+    }
+}
+
+/// Resize: update the ctrl file; the in-PTY watcher applies it via stty.
+pub fn resize(text: &str, store: &PtyStore) {
+    let v: Value = match serde_json::from_str(text) { Ok(v) => v, Err(_) => return };
+    let sid = v.get("sessionId").and_then(Value::as_str).unwrap_or_default();
+    let cols = v.get("cols").and_then(Value::as_u64).unwrap_or(0);
+    let rows = v.get("rows").and_then(Value::as_u64).unwrap_or(0);
+    if cols == 0 || rows == 0 { return; }
+    if let Some(pty) = store.ptys.get(sid) {
+        let _ = host::fs::write_file(&pty.ctrl_path, &format!("{cols} {rows}\n"));
+    }
+}
+
+/// Kill a session and remove all its state.
+pub fn kill(text: &str, store: &mut PtyStore) {
+    let v: Value = match serde_json::from_str(text) { Ok(v) => v, Err(_) => return };
+    let sid = v.get("sessionId").and_then(Value::as_str).unwrap_or_default();
+    if sid.is_empty() { return; }
+    if let Some(pty) = store.ptys.get(sid) {
+        let _ = pty.child.kill();
+        host::cancel_schedule(&pty.timer);
+    }
+    cleanup(sid, store);
+}
+
+fn cleanup(sid: &str, store: &mut PtyStore) {
+    if let Some(pty) = store.ptys.remove(sid) {
+        store.timers.remove(&pty.timer);
+        // The ctrl file is a tiny leftover in the plugin dir; fs has no delete
+        // API, and leaving it is harmless (next spawn with the same sid overwrites).
+    }
+}
