@@ -161,6 +161,7 @@
       cwd: '',
       lastAgentId: settings.lastAgentId || '',
       fontFamily: settings.fontFamily || '',
+      fontSize: settings.fontSize || 13,
     };
   }
 
