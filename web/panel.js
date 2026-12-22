@@ -268,6 +268,7 @@
   var agents = [];
   var selectedAgentId = "";
   var userFontFamily = "";
+  var userFontSize = 13;
   var strings = {};
   function t(key, fallback) {
     const v = strings[key];
@@ -397,6 +398,7 @@
         skipEnabled = Boolean(msg.skipEnabled);
         resumeEnabled = Boolean(msg.resumeMode);
         userFontFamily = msg.fontFamily || '';
+        userFontSize = Number(msg.fontSize) || 13;
         skipIcons = msg.skipIcons;
         resumeIcons = msg.resumeIcons;
         renderSkipToggle();
@@ -505,8 +507,16 @@
   }
   function applyTheme() {
     const theme = buildTerminalTheme();
+    const font = resolveMonoFont();
     for (const s of sessions) {
       s.term.options.theme = theme;
+      // Settings edits push a new init payload + theme tick; apply the font
+      // change to live terminals too, then refit to the new cell size.
+      if (s.term.options.fontFamily !== font || s.term.options.fontSize !== userFontSize) {
+        s.term.options.fontFamily = font;
+        s.term.options.fontSize = userFontSize;
+        fitSession(s);
+      }
     }
     const wrap = document.getElementById("content");
     if (wrap) {
@@ -701,7 +711,7 @@
     const probe = document.createElement("span");
     // Measure with the SAME resolved font xterm renders with; an unresolved
     // var(...) here yields a different cell width and spaces the whole grid.
-    probe.style.cssText = "position:absolute;visibility:hidden;white-space:pre;font-family:" + resolveMonoFont() + ";font-size:13px;font-kerning:none;";
+    probe.style.cssText = "position:absolute;visibility:hidden;white-space:pre;font-family:" + resolveMonoFont() + ";font-size:" + userFontSize + "px;font-kerning:none;";
     probe.textContent = "W".repeat(100);
     host.appendChild(probe);
     const r = probe.getBoundingClientRect();
@@ -741,7 +751,7 @@
       term: new import_xterm.Terminal({
         allowProposedApi: true,
         fontFamily: resolveMonoFont(),
-        fontSize: 13,
+        fontSize: userFontSize,
         letterSpacing: 0,
         lineHeight: 1,
         cursorBlink: true,
