@@ -43,6 +43,17 @@ const MAX_CHUNKS_PER_FIRE: usize = 8;
 /// Timer interval. SDK minimum is 250 ms.
 const TIMER_MS: u32 = 250;
 
+/// Quote a single argument so the shell passes it verbatim as one word.
+/// Single-quotes wrap everything; an embedded single quote is written as
+/// '\'' (close quote, escaped quote, reopen quote).
+fn shell_quote(s: &str) -> String {
+    if !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_./:+,".contains(&b)) {
+        s.to_string()
+    } else {
+        format!("'{}'", s.replace('\'', "'\\''"))
+    }
+}
+
 fn send(sid: &str, msg: Value) {
     // serde_json escapes control chars (ANSI, arrow keys) losslessly; the
     // hand-rolled escape_json in lib.rs does not.
@@ -87,7 +98,14 @@ pub fn spawn(text: &str, ctx: &Invocation, store: &mut PtyStore) {
     // colour — rendering everything black & white. Set a colour TERM both on
     // the spawned command (so script sees it) and in the inner shell (belt and
     // braces). 256color matches the xterm.js panel.
-    let inner = format!("export TERM=xterm-256color; {watcher} exec {program} {}", args.join(" "));
+    // Each arg MUST be quoted as a single shell word. In particular the `-c`
+    // command (e.g. "codebuddy -r") contains spaces; without quoting, the
+    // shell splits it and the agent's flags (-r, --skip, baseArgs) become
+    // positional params to the shell instead of reaching the agent — resume
+    // and other flags silently vanish. shell_quote wraps each arg in single
+    // quotes, escaping any embedded single quotes.
+    let quoted_args: Vec<String> = args.iter().map(|a| shell_quote(a)).collect();
+    let inner = format!("export TERM=xterm-256color; {watcher} exec {program} {}", quoted_args.join(" "));
 
     let mut cmd = host::Command::new("/usr/bin/script");
     cmd = cmd.arg("-q").arg("-F").arg("/dev/null")
