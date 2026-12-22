@@ -405,16 +405,6 @@
       case "data":
         byId(msg.sessionId)?.term.write(msg.data);
         break;
-      case "started": {
-        const s = byId(msg.sessionId);
-        if (s?.startingHint) {
-          // Erase the "→ Starting …" line (cursor sits on the line below it)
-          // so the CLI's real output starts clean at the top of the terminal.
-          s.term.write("\x1b[1A\x1b[2K\r");
-          s.startingHint = false;
-        }
-        break;
-      }
       case "spawned":
         onSpawned(msg);
         break;
@@ -830,13 +820,6 @@
         "(node-pty couldn't spawn a PTY here, so the agent runs in a real VS Code terminal instead.)"
       );
     } else {
-      if (msg.starting) {
-        // Tab was created the instant Launch was pressed; the agent CLI may
-        // take a few seconds to emit its first byte. Show immediate feedback,
-        // then erase this line when the first real output arrives (`started`).
-        s.startingHint = true;
-        s.term.writeln(`\u2192 Starting ${s.displayName}\u2026`);
-      }
       if (msg.replay) {
         s.term.write(msg.replay);
       }

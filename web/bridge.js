@@ -212,7 +212,7 @@
     toPanel({
       type: 'spawned', sessionId: id, agentId: agent.id,
       displayName: agent.displayName, iconUri: agent.iconUri,
-      command: agent.command, backend: PTY_BACKEND, starting: true,
+      command: agent.command, backend: PTY_BACKEND,
     });
     // Silence macOS bash's "default shell is now zsh" startup notice so the
     // agent CLI output is clean. Harmless for zsh/other shells.
@@ -355,10 +355,7 @@
       case 'sptyData': {
         const s = sessions.get(m.sessionId);
         if (!s) break;
-        if (!s.started) {
-          s.started = true;
-          toPanel({ type: 'started', sessionId: m.sessionId });
-        }
+        s.started = true;
         toPanel({ type: 'data', sessionId: m.sessionId, data: m.data });
         break;
       }
@@ -390,12 +387,7 @@
         post({ op: 'pty-ack', sessionId: m.sessionId, sequence: m.sequence });
         const s = sessions.get(m.sessionId);
         if (!s) break;
-        if (!s.started) {
-          s.started = true;
-          // Tab was already created at launch time; just clear the "Starting…"
-          // hint and write the first real output.
-          toPanel({ type: 'started', sessionId: m.sessionId });
-        }
+        s.started = true;
         toPanel({ type: 'data', sessionId: m.sessionId, data: m.data });
         break;
       }
