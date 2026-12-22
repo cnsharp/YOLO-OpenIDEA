@@ -288,16 +288,28 @@
   function escapeAttr(s) {
     return s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   }
+  // <img src="*.svg"> loads the SVG as an independent document: its
+  // stroke="currentColor" resolves to black, NOT the host page's CSS color.
+  // Use the explicit *_dark.svg variants (light grey) in dark themes so the
+  // off-state Y/R glyphs stay legible on a dark toolbar.
+  function toggleIcons(icons) {
+    const dark = document.body.classList.contains("vscode-dark");
+    return {
+      off: (dark && icons.offDark) || icons.off,
+      on: (dark && icons.onDark) || icons.on,
+    };
+  }
   function renderSkipToggle() {
     const btn = document.getElementById("skipToggle");
     if (!btn || !skipIcons) {
       return;
     }
+    const ic = toggleIcons(skipIcons);
     btn.classList.toggle("active", skipEnabled);
     btn.setAttribute("aria-pressed", skipEnabled ? "true" : "false");
     btn.innerHTML = `
-    <img class="ic ic-off" src="${escapeAttr(skipIcons.off)}" alt="" />
-    <img class="ic ic-on" src="${escapeAttr(skipIcons.on)}" alt="" />`;
+    <img class="ic ic-off" src="${escapeAttr(ic.off)}" alt="" />
+    <img class="ic ic-on" src="${escapeAttr(ic.on)}" alt="" />`;
   }
   function renderResumeToggle() {
     const btn = document.getElementById("resumeToggle");
@@ -307,9 +319,10 @@
     btn.classList.toggle("active", resumeEnabled);
     btn.setAttribute("aria-pressed", resumeEnabled ? "true" : "false");
     if (resumeIcons) {
+      const ic = toggleIcons(resumeIcons);
       btn.innerHTML = `
-      <img class="ic ic-off" src="${escapeAttr(resumeIcons.off)}" alt="" />
-      <img class="ic ic-on" src="${escapeAttr(resumeIcons.on)}" alt="" />`;
+      <img class="ic ic-off" src="${escapeAttr(ic.off)}" alt="" />
+      <img class="ic ic-on" src="${escapeAttr(ic.on)}" alt="" />`;
     }
   }
   function renderAgentMenu() {
@@ -522,6 +535,8 @@
     if (wrap) {
       wrap.style.background = readVscodeColor("--vscode-sideBar-background") ?? readVscodeColor("--vscode-editor-background") ?? "";
     }
+    renderSkipToggle();
+    renderResumeToggle();
   }
   function num(s) {
     if (s === void 0) {
@@ -1260,7 +1275,7 @@
       }
     });
     const themeObserver = new MutationObserver(() => applyTheme());
-    themeObserver.observe(document.body, { attributes: true, attributeFilter: ["style"] });
+    themeObserver.observe(document.body, { attributes: true, attributeFilter: ["style", "class"] });
     themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
     document.getElementById("tabChevron")?.addEventListener("click", (e) => {
       e.stopPropagation();
