@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>YOLO Settings</title>
+  <link rel="stylesheet" href="../theme.css">
+  <style>
+    html, body { margin: 0; padding: 0; height: 100%; display: flex; flex-direction: column; background: var(--vscode-editor-background, #eef2f8); color: var(--vscode-foreground, #2b2b2b); font-family: var(--vscode-font-family, system-ui); font-size: 13px; }
+    /* Breadcrumb: Tools › YOLO Agents › Settings */
+    #crumbs { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 12px 20px; border-bottom: 1px solid var(--vscode-panel-border, #c9d2e0); font-size: 15px; }
+    #crumbs .crumb { color: var(--vscode-descriptionForeground, #6b7280); }
+    #crumbs .crumb.current { color: var(--vscode-foreground, #1f2937); font-weight: 600; }
+    #crumbs .sep { color: var(--vscode-descriptionForeground, #9aa3b2); }
+    #content { flex: 1 1 auto; overflow: auto; padding: 18px 24px; }
+    .group { margin-bottom: 22px; }
+    .group > h2 { font-size: 14px; font-weight: 600; margin: 0 0 10px; display: flex; align-items: center; gap: 6px; }
+    .group > h2 .help { font-size: 11px; color: var(--vscode-descriptionForeground, #9aa3b2); border: 1px solid var(--vscode-descriptionForeground, #9aa3b2); border-radius: 50%; width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center; font-weight: 400; }
+    .field { display: flex; align-items: flex-start; gap: 12px; margin: 8px 0; }
+    .field > .lbl { flex: 0 0 220px; padding-top: 4px; text-align: left; color: var(--vscode-foreground, #2b2b2b); }
+    .field > .ctl { flex: 1 1 auto; min-width: 0; }
+    .field .desc { font-size: 12px; color: var(--vscode-descriptionForeground, #6b7280); margin-top: 3px; }
+    .field input[type="text"], .field input[type="number"] { width: 100%; max-width: 420px; box-sizing: border-box; padding: 4px 7px; background: var(--vscode-input-background, #ffffff); color: var(--vscode-input-foreground, #2b2b2b); border: 1px solid var(--vscode-input-border, #a9b2c0); border-radius: 2px; }
+    .field input[type="checkbox"] { width: 15px; height: 15px; vertical-align: middle; margin: 4px 0 0; }
+    .color-row { display: flex; align-items: center; gap: 8px; }
+    .color-row input[type="color"] { width: 34px; height: 28px; padding: 2px; border: 1px solid var(--vscode-input-border, #a9b2c0); border-radius: 2px; background: var(--vscode-input-background, #fff); cursor: pointer; }
+    .color-row input[type="text"] { max-width: 140px; }
+    .field.checkbox > .lbl { padding-top: 0; }
+    .rows-wrap { width: 100%; }
+    .rows-table { width: 100%; border-collapse: collapse; border: 1px solid var(--vscode-panel-border, #c9d2e0); }
+    .rows-table th, .rows-table td { border: 1px solid var(--vscode-panel-border, #d4dbe6); padding: 3px 6px; text-align: left; }
+    .rows-table th { font-weight: 600; background: var(--vscode-editor-background, #f5f8fc); }
+    .rows-table tr:nth-child(even) td { background: var(--vscode-list-hoverBackground, rgba(0,0,0,0.03)); }
+    .rows-table input { width: 100%; box-sizing: border-box; padding: 3px 5px; background: transparent; color: var(--vscode-input-foreground, #2b2b2b); border: 1px solid transparent; border-radius: 2px; }
+    .rows-table input:focus { border-color: var(--vscode-focusBorder, #4a9bff); outline: none; }
+    .icon-cell { display: flex; align-items: center; justify-content: center; }
+    .icon-cell .grid-icon { width: 20px; height: 20px; flex: 0 0 20px; object-fit: contain; border: 1px solid var(--vscode-panel-border, #d4dbe6); border-radius: 2px; }
+    .icon-cell .grid-icon-ph { display: none; width: 20px; flex: 0 0 20px; text-align: center; }
+    .icon-pickable { cursor: pointer; }
+    .icon-pickable:hover .grid-icon { outline: 2px solid var(--vscode-focusBorder, #4a9bff); }
+    .icon-pickable:hover .grid-icon-ph { outline: 1px dashed var(--vscode-focusBorder, #4a9bff); }
+    /* Agents whose command isn't installed are greyed out. */
+    .rows-table tr.agent-unavailable { opacity: 0.4; }
+    .rows-table tr.agent-unavailable .grid-icon { filter: grayscale(1); }
+    .rows-table .del { padding: 2px 8px; }
+    .row-buttons { display: flex; gap: 8px; margin-top: 8px; }
+    .row-buttons button { padding: 4px 12px; }
+    #status { font-size: 12px; color: var(--vscode-descriptionForeground, #6b7280); margin-right: auto; }
+    #actions { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; justify-content: flex-end; padding: 10px 20px; border-top: 1px solid var(--vscode-panel-border, #c9d2e0); background: var(--vscode-editor-background, #eef2f8); }
+    button { font: inherit; padding: 5px 16px; cursor: pointer; border-radius: 3px; border: 1px solid var(--vscode-panel-border, #a9b2c0); background: var(--vscode-button-secondaryBackground, #f7f9fc); color: var(--vscode-button-secondaryForeground, #2b2b2b); }
+    button:hover { background: var(--vscode-button-secondaryHoverBackground, #eef2f8); }
+    button:disabled { opacity: .5; cursor: default; }
+    button.primary { background: var(--vscode-button-background, #eef2f8); color: var(--vscode-button-foreground, #1f2937); border: 2px solid var(--vscode-focusBorder, #4a9bff); }
+    button.primary:hover:not(:disabled) { background: var(--vscode-button-secondaryHoverBackground, #e5ebf5); }
+    #empty { padding: 40px; text-align: center; opacity: .8; }
+  </style>
+</head>
+<body>
+  <div id="crumbs">
+    <span class="crumb">Tools</span><span class="sep">›</span>
+    <span class="crumb">YOLO Agents</span><span class="sep">›</span>
+    <span class="crumb current">Settings</span>
+  </div>
+  <div id="content">
+    <div id="groups"><div id="empty">Loading settings…</div></div>
+  </div>
+  <div id="actions">
+    <span id="status"></span>
+    <button id="revert" type="button">Cancel</button>
+    <button id="save" class="primary" type="button">OK</button>
+  </div>
+  <script src="../data.js"></script>
+  <script src="settings.js"></script>
+</body>
+</html>

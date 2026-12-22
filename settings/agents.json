@@ -1,0 +1,24 @@
+{
+  "properties": {
+    "agents": {
+      "type": "array",
+      "title": "Agent settings",
+      "group": "Agents",
+      "description": "One row per agent; Id is the unique key. Values are prefilled from the bundled catalog. Clear a flag to disable it. Icon path is relative to web/ (e.g. agents/claude.png) or an absolute file path.",
+      "order": ["iconPath", "id", "displayName", "command", "baseArgs", "skipFlag", "resumeFlag"],
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "title": "Id" },
+          "displayName": { "type": "string", "title": "Display name" },
+          "command": { "type": "string", "title": "Command" },
+          "baseArgs": { "type": "string", "title": "Base arguments" },
+          "skipFlag": { "type": "string", "title": "Skip flag" },
+          "resumeFlag": { "type": "string", "title": "Resume flag" },
+          "iconPath": { "type": "string", "title": "Icon path" }
+        }
+      },
+      "default": []
+    }
+  }
+}

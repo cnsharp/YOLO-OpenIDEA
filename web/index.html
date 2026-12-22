@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>YOLO Agents</title>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="panel.css">
+  <style>
+html, body { margin: 0; padding: 0; height: 100%; display: flex; flex-direction: column; overflow: hidden; background: var(--vscode-sideBar-background, #1e1e1e); color: var(--vscode-foreground, #cccccc); font-family: var(--vscode-font-family); }
+    /* padding-right keeps the toolbar clear of the IDE's floating Options/Hide
+       buttons in a header = "none" view; the IDE injects this inset variable. */
+    #bar { flex: 0 0 auto; display: flex; gap: 8px; align-items: center; padding: 6px 8px; padding-right: calc(8px + var(--openidea-corner-inset-width, 0px)); min-height: var(--openidea-corner-inset-height, 0px); background: var(--vscode-sideBar-background, #1e1e1e); border-bottom: 1px solid var(--vscode-panel-border, #333); }
+    #bar button { background: var(--vscode-button-secondaryBackground, #3a3a3a); color: var(--vscode-button-secondaryForeground, #cccccc); border: 1px solid var(--vscode-panel-border, #555); padding: 3px 6px; border-radius: 3px; }
+    #bar .yolo-toggle { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 24px; padding: 0; cursor: pointer; background: transparent; color: var(--vscode-button-secondaryForeground, #cccccc); }
+    #bar .yolo-toggle:hover { background: var(--vscode-button-secondaryHoverBackground, #444); }
+    #bar .yolo-toggle.active { background: var(--vscode-button-background, #0e639c); color: var(--vscode-button-foreground, #ffffff); }
+    #bar .yolo-toggle .ic { width: 16px; height: 16px; display: none; }
+    #bar .yolo-toggle:not(.active) .ic-off { display: inline-block; }
+    #bar .yolo-toggle.active .ic-on { display: inline-block; }
+    #bar button:hover { background: var(--vscode-button-secondaryHoverBackground, #444); }
+    /* Launch matches the Y/R toggle height so the whole toolbar lines up. */
+    #bar #launch { height: 24px; box-sizing: border-box; }
+    /* Manage/Settings keep the Y/R toggle footprint (28x24) so the toolbar
+       lines up; the gear glyph is a bit larger so it reads clearly. */
+    #bar #settings, #bar #manage { width: 28px; height: 24px; padding: 0; line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
+    #bar #manage { margin-left: auto; font-size: 13px; }
+    #bar #settings { margin-left: 0; font-size: 19px; }
+    .agent-pick { position: relative; display: inline-block; }
+    .agent-btn { min-width: 140px; text-align: left; display: inline-flex; align-items: center; gap: 6px; }
+    .agent-btn .logo { width: 16px; height: 16px; flex: 0 0 auto; object-fit: contain; border-radius: 3px; }
+    .agent-btn .logo.lightning { display: inline-flex; align-items: center; justify-content: center; font-size: 13px; line-height: 1; opacity: 0.75; }
+    .agent-btn .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .agent-menu { position: absolute; z-index: 50; top: 100%; left: 0; margin-top: 2px; min-width: 260px; max-height: 320px; overflow-y: auto; background: var(--vscode-dropdown-background, var(--vscode-editor-background)); color: var(--vscode-dropdown-foreground, var(--vscode-foreground)); border: 1px solid var(--vscode-dropdown-border, var(--vscode-panel-border)); border-radius: 4px; box-shadow: 0 2px 10px rgba(0,0,0,0.4); padding: 4px; }
+    .agent-opt { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 3px; cursor: pointer; }
+    .agent-opt:hover, .agent-opt.active { background: var(--vscode-list-hoverBackground, #094771); }
+    .agent-opt .logo { width: 18px; height: 18px; flex: 0 0 auto; object-fit: contain; border-radius: 4px; }
+    .agent-opt .logo.lightning { display: inline-flex; align-items: center; justify-content: center; font-size: 14px; line-height: 1; opacity: 0.75; }
+    /* codex/pi ship a black-on-transparent PNG; invert it in dark themes so the glyph stays visible. */
+    body.vscode-dark img.logo[src*="codex.png"], body.vscode-dark img.logo[src*="pi.png"] { filter: invert(1); }
+    /* The "switch terminal" chevron sits at the RIGHT edge of the tab strip, so its menu must open
+       leftwards (right-aligned to the button) — .agent-menu's default left:0 would push it past the
+       panel edge and get it clipped. */
+    #tabMenu { left: auto; right: 0; min-width: 200px; }
+    .agent-opt .meta { display: flex; flex-direction: column; min-width: 0; }
+    .agent-opt { font-weight: 300; }
+    .agent-opt .name { font-weight: 300; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .agent-empty { padding: 8px 10px; font-size: 12px; line-height: 1.4; opacity: 0.85; }
+    /* Trailing "Manage Agents" row in the agent dropdown (mirrors IDEA / VS). */
+    .agent-sep { height: 1px; margin: 4px 0; background: var(--vscode-panel-border, #333); }
+    .agent-opt.manage-opt .robot { width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; line-height: 1; }
+    /* --- Multi-tab: strip on top, one absolutely-stacked terminal card below (IDEA's CardLayout) --- */
+    #tabbar { flex: 0 0 auto; display: flex; align-items: stretch; gap: 4px; padding: 0 6px; background: var(--vscode-sideBar-background, #1e1e1e); border-bottom: 1px solid var(--vscode-panel-border, #333); }
+    #tabs { flex: 1 1 auto; display: flex; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+    .tab { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; min-width: 160px; max-width: 220px; padding: 3px 4px 3px 8px; cursor: pointer; border-right: 1px solid var(--vscode-panel-border, #333); color: var(--vscode-tab-inactiveForeground, var(--vscode-foreground, #cccccc)); background: transparent; }
+    .tab:hover { background: var(--vscode-tab-hoverBackground, rgba(128,128,128,0.15)); }
+    /* tab-activeBackground usually equals the side-bar background, so the selected tab is
+       invisible. Use the list active-selection colors (defined in both light and dark themes)
+       plus an inset underline for an unambiguous highlight in either theme. */
+    .tab.active { background: var(--vscode-list-activeSelectionBackground, var(--vscode-tab-activeBackground, rgba(128,128,128,0.25))); color: var(--vscode-list-activeSelectionForeground, var(--vscode-tab-activeForeground, var(--vscode-foreground, #cccccc))); box-shadow: inset 0 -2px 0 var(--vscode-focusBorder, #007fd4); font-weight: 600; }
+    .tab .tname { flex: 1 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
+    .tab .logo { width: 14px; height: 14px; flex: 0 0 auto; object-fit: contain; border-radius: 3px; }
+    .tab .tclose { flex: 0 0 auto; width: 16px; height: 16px; padding: 0; border: 0; background: transparent; color: inherit; opacity: 0.6; font-size: 12px; line-height: 1; cursor: pointer; }
+    .tab .tclose:hover { opacity: 1; background: var(--vscode-toolbar-hoverBackground, rgba(128,128,128,0.2)); }
+    .tab-pick { position: relative; display: flex; align-items: center; flex: 0 0 auto; }
+    #tabChevron { width: 20px; height: 100%; border: 0; background: transparent; color: inherit; cursor: pointer; font-size: 12px; }
+    .tab-opt.cur { opacity: 0.45; }
+    #content { flex: 1 1 auto; position: relative; min-height: 0; }
+    /* Hidden cards keep their layout box: a display:none xterm measures 0 cells, so output written
+       while hidden would wrap at a stale width and the PTY would never learn the real size. */
+    .term-card { position: absolute; inset: 0; padding: 4px; }
+    .term-card.hidden { visibility: hidden; pointer-events: none; }
+    #empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 0 24px; opacity: 0.8; font-size: 12px; line-height: 1.5; }
+    .xterm { height: 100%; }
+    /* resolveMonoFont() now returns one fixed, correctly-quoted monospace stack
+       used for BOTH xterm's width measurement and its rendered rows, so glyph
+       width == cell width. Pin letter-spacing to 0 so xterm's computed drift
+       can't reintroduce gaps/overlap. */
+    .xterm .xterm-rows, .xterm .xterm-rows > div, .xterm .xterm-rows span { letter-spacing: 0 !important; }
+    .xterm-hover {
+      position: absolute;
+      z-index: 1000;
+      pointer-events: none;
+      max-width: 480px;
+      padding: 4px 8px;
+      font-size: 12px;
+      line-height: 1.4;
+      white-space: pre-wrap;
+      color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground));
+      background: var(--vscode-editorHoverWidget-background, var(--vscode-editor-background));
+      border: 1px solid var(--vscode-editorHoverWidget-border, var(--vscode-panel-border));
+      border-radius: 4px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.35);
+    }
+    /* Drag & drop hint: covers the panel while a file is dragged over it. pointer-events:none lets
+       the drop reach the document-level listeners underneath; [hidden] must win over display:flex. */
+    #dropOverlay { position: absolute; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.45); pointer-events: none; }
+    #dropOverlay[hidden] { display: none; }
+    #dropOverlay .drop-box { max-width: 80%; padding: 16px 22px; border: 2px dashed var(--vscode-focusBorder, #007fd4); border-radius: 8px; background: var(--vscode-editor-background, #1e1e1e); color: var(--vscode-foreground, #cccccc); font-size: 13px; line-height: 1.5; text-align: center; box-shadow: 0 4px 18px rgba(0,0,0,0.5); }
+  </style>
+</head>
+<body>
+<div id="bar">
+    <div class="agent-pick" id="agentPick">
+      <button id="agentBtn" class="agent-btn" type="button">Select agent…</button>
+      <div id="agentMenu" class="agent-menu" hidden></div>
+    </div>
+    <button id="skipToggle" class="yolo-toggle" type="button" aria-pressed="false" title="Skip permissions (YOLO mode)"></button>
+    <button id="resumeToggle" class="yolo-toggle" type="button" aria-pressed="false" title="Resume last session"></button>
+    <button id="launch">Launch</button>
+    <button id="manage" type="button" title="Manage Agents" aria-label="Manage Agents">🤖</button>
+    <button id="settings" type="button" title="Settings" aria-label="Settings">⚙</button>
+  </div>
+  <div id="tabbar" hidden>
+    <div id="tabs"></div>
+    <div class="tab-pick">
+      <button id="tabChevron" type="button" title="Switch terminal" hidden>&#9662;</button>
+      <div id="tabMenu" class="agent-menu" hidden></div>
+    </div>
+  </div>
+  <div id="content">
+    <div id="empty">Choose an agent and press Launch to start a session.</div>
+  </div>
+  <div id="dropOverlay" hidden><div class="drop-box"><span id="dropOverlayText"></span></div></div>
+  
+  <div id="yolo-banner" hidden></div>
+  <script src="data.js"></script>
+  <script src="bridge.js"></script>
+  <script src="panel.js"></script>
+</body>
+</html>
