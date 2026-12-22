@@ -9,6 +9,7 @@ mod catalog;
 mod dropfiles;
 mod installed;
 mod manager;
+mod pty;
 mod settings;
 mod settings_page;
 
@@ -33,6 +34,8 @@ struct Yolo {
     // Last text written back per Ctrl+G session, to avoid duplicate write-backs
     // when both auto-save (FileSaved) and tab close (FileClosed) fire.
     written: std::collections::HashMap<String, String>,
+    // Self-hosted PTY sessions (bypass the IDE's 256 KB PTY output cap).
+    ptys: pty::PtyStore,
 }
 
 impl Yolo {
@@ -69,6 +72,11 @@ impl Plugin for Yolo {
                 Event::Scheduled => {
                     catalog::refresh();
                     installed::probe_and_push(ctx);
+                }
+                Event::Timer(id) => {
+                    // Self-hosted PTY: drain output for the session whose
+                    // poll timer fired. Timer carries the window client.
+                    pty::on_timer(id, &mut self.ptys);
                 }
                 Event::Other { kind, .. } if kind == "settings-changed" => settings::push(),
                 // Ctrl+G editor: auto-save (FileSaved) and tab close (FileClosed)
@@ -164,6 +172,25 @@ impl Views for Yolo {
 
         let op = json_string(&text, "op").unwrap_or_default();
         match op.as_str() {
+            // Self-hosted PTY channel. These run in a window view message so
+            // schedule/timers carry the client and post_view_message targets
+            // the right window. Must not use the `pty-` prefix (IDE intercepts).
+            "sptySpawn" => {
+                pty::spawn(&text, ctx, &mut self.ptys);
+                return Ok(());
+            }
+            "sptyInput" => {
+                pty::input(&text, &mut self.ptys);
+                return Ok(());
+            }
+            "sptyResize" => {
+                pty::resize(&text, &self.ptys);
+                return Ok(());
+            }
+            "sptyKill" => {
+                pty::kill(&text, &mut self.ptys);
+                return Ok(());
+            }
             "openManager" => {
                 open_manager_tab()?;
                 return Ok(());

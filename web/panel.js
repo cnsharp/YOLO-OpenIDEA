@@ -803,7 +803,7 @@
     });
     session.term.onData((d) => {
       session.guard.onUserInput(d);
-      if (session.backend === "embedded") {
+      if (session.backend === "embedded" || session.backend === "selfhosted") {
         vscode.postMessage({ type: "input", sessionId: session.id, data: d });
       }
     });
