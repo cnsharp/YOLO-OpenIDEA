@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 /// Storage blob written by the custom Global settings page (settings tab).
 pub const STORAGE_KEY: &str = "settings.v1";
 
-/// The 10 settings and their JSON-typed defaults — single source of truth for
+/// The 9 settings and their JSON-typed defaults — single source of truth for
 /// reading, coercion in settings_page.rs, and the custom page's form model.
 pub const DEFAULTS: &[(&str, &str)] = &[
     ("skipEnabled", "false"),
@@ -19,7 +19,6 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("shell", "\"zsh\""),
     ("shellArgs", "[\"-li\"]"),
     ("agents", "[]"),
-    ("linkColor", "\"#1E64B4\""),
     ("fontFamily", "\"\""),
     ("fontSize", "13"),
 ];
@@ -199,7 +198,7 @@ mod tests {
 
     #[test]
     fn defaults_are_complete_and_json_typed() {
-        assert_eq!(DEFAULTS.len(), 10);
+        assert_eq!(DEFAULTS.len(), 9);
         for (key, raw) in DEFAULTS {
             let v: Value = serde_json::from_str(raw).unwrap_or_else(|e| panic!("{key}: {e}"));
             assert_ne!(v, Value::Null, "bad default for {key}");
