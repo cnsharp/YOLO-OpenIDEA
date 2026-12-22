@@ -25,7 +25,7 @@
     skipEnabled: false, resumeMode: false, suppressSkipWarning: false, lastAgentId: '',
     shell: 'zsh', shellArgs: ['-li'],
     agents: [],
-    linkColor: '#1E64B4', fontFamily: '', fontSize: 13,
+    fontFamily: '', fontSize: 13,
   };
 
   function allAgents() {
@@ -419,7 +419,6 @@
         const { op, ...values } = m;
         settings = Object.assign(settings, values);
         toPanel(initPayload());
-        if (settings.linkColor) document.body.style.setProperty('--openidea-link', settings.linkColor);
         if (settings.fontFamily) document.body.style.setProperty('--vscode-editor-font-family', settings.fontFamily);
         document.body.style.setProperty('--yolo-theme-tick', String(++themeTick));
         break;

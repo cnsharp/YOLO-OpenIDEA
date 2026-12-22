@@ -1,12 +1,5 @@
 {
   "properties": {
-    "linkColor": {
-      "type": "string",
-      "title": "Terminal hyperlink colour",
-      "group": "Terminal",
-      "presentation": "color",
-      "default": "#1E64B4"
-    },
     "fontFamily": {
       "type": "string",
       "title": "Terminal font family",

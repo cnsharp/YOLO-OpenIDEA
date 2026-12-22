@@ -146,7 +146,7 @@ mod tests {
         // lastAgentId is intentionally NOT in the schema (the "default agent"
         // text field was removed — selection is remembered automatically), but
         // it remains in settings::DEFAULTS so the blob still stores it.
-        assert_eq!(props.len(), 9);
+        assert_eq!(props.len(), 8);
         assert!(!props.contains_key("lastAgentId"));
         // fontFamily renders as a monospace-font dropdown in the settings tab.
         assert_eq!(props["fontFamily"]["presentation"], "font");
