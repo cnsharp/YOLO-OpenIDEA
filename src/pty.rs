@@ -93,7 +93,10 @@ pub fn spawn(text: &str, ctx: &Invocation, store: &mut PtyStore) {
         max_output_bytes: Some(128 << 20),
         buffer_bytes: Some(4 << 20),
     };
-    let child = match host::start_stream(&cmd, None, Some(opts)) {
+    // Run the agent in the invoking window's project root, not the plugin's
+    // data dir (which is what start_stream uses when project is None).
+    let project = ctx.project();
+    let child = match host::start_stream(&cmd, project.as_ref(), Some(opts)) {
         Ok(c) => c,
         Err(e) => { err_msg(&sid, &format!("spawn failed: {e}")); return; }
     };
@@ -108,7 +111,9 @@ pub fn spawn(text: &str, ctx: &Invocation, store: &mut PtyStore) {
         err_msg(&sid, &format!("schedule failed: {e}"));
         return;
     }
-    let _ = ctx; // client is captured by schedule from this window view message
+    // `ctx` carries the window's project (used above) and its client; schedule
+    // captures the client from this window view message so timer replies are
+    // routed back to the right window.
 }
 
 /// Drain output for the session whose timer just fired.
