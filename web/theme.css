@@ -1,0 +1,80 @@
+/* Map the VS Code theme variables expected by the copied YOLO panel onto the
+   variables OpenIDEA exposes on the web-frame root (light and dark). */
+:root {
+  --vscode-font-family: var(--openidea-font-ui, system-ui, sans-serif);
+  --vscode-editor-font-family: var(--openidea-font-mono, monospace);
+  --vscode-sideBar-background: var(--openidea-bg-elevated, var(--openidea-bg, #1e1e1e));
+  --vscode-editor-background: var(--openidea-bg, #1e1e1e);
+  --vscode-foreground: var(--openidea-fg, #cccccc);
+  --vscode-editor-foreground: var(--openidea-fg, #cccccc);
+  --vscode-terminal-foreground: var(--openidea-fg, #cccccc);
+  --vscode-terminalCursor-foreground: var(--openidea-accent, #4a9bff);
+  --vscode-editorCursor-foreground: var(--openidea-accent, #4a9bff);
+  --vscode-terminal-selectionBackground: var(--openidea-bg-selected, rgba(80, 120, 180, 0.35));
+  --vscode-editor-selectionBackground: var(--openidea-bg-selected, rgba(80, 120, 180, 0.35));
+  --vscode-panel-border: var(--openidea-border, #3a3a3a);
+  --vscode-focusBorder: var(--openidea-focus-ring, var(--openidea-accent, #4a9bff));
+
+  --vscode-button-background: var(--openidea-accent, #0e639c);
+  --vscode-button-foreground: var(--openidea-fg-on-accent, #ffffff);
+  --vscode-button-secondaryBackground: var(--openidea-bg-hover, #3a3a3a);
+  --vscode-button-secondaryForeground: var(--openidea-fg, #cccccc);
+  --vscode-button-secondaryHoverBackground: var(--openidea-bg-selected, #444444);
+
+  --vscode-dropdown-background: var(--openidea-bg-input, var(--openidea-bg-elevated, #252526));
+  --vscode-dropdown-foreground: var(--openidea-fg, #cccccc);
+  --vscode-dropdown-border: var(--openidea-border, #454545);
+  --vscode-list-hoverBackground: var(--openidea-bg-hover, #094771);
+  --vscode-list-activeSelectionBackground: var(--openidea-bg-selected, #094771);
+  --vscode-list-activeSelectionForeground: var(--openidea-fg-strong, #ffffff);
+  --vscode-tab-inactiveForeground: var(--openidea-fg-muted, #9d9d9d);
+  --vscode-tab-activeForeground: var(--openidea-fg-strong, #ffffff);
+  --vscode-tab-activeBackground: var(--openidea-bg-elevated, #1e1e1e);
+  --vscode-tab-hoverBackground: var(--openidea-bg-hover, rgba(128, 128, 128, 0.15));
+  --vscode-toolbar-hoverBackground: var(--openidea-bg-hover, rgba(128, 128, 128, 0.2));
+  --vscode-editorHoverWidget-background: var(--openidea-bg-elevated, #252526);
+  --vscode-editorHoverWidget-foreground: var(--openidea-fg, #cccccc);
+  --vscode-editorHoverWidget-border: var(--openidea-border, #454545);
+
+  color-scheme: light dark;
+}
+
+.yolo-modal {
+  position: absolute;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.45);
+}
+.yolo-modal .box {
+  width: min(420px, calc(100% - 40px));
+  max-width: 420px;
+  padding: 24px 26px;
+  border-radius: 8px;
+  background: var(--openidea-bg-elevated, #2a2a2a);
+  border: 1px solid var(--openidea-border, #555);
+  color: var(--openidea-fg, #cccccc);
+  font: 14px/1.6 var(--openidea-font-ui, system-ui, sans-serif);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+}
+.yolo-modal .box strong { font-size: 16px; }
+.yolo-modal .box p { margin: 10px 0 22px; }
+.yolo-modal .box .row { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; }
+.yolo-modal button { font: inherit; font-size: 13px; padding: 8px 16px; cursor: pointer; border-radius: 4px; border: 1px solid var(--openidea-border, #555); background: var(--openidea-bg, #333); color: inherit; }
+.yolo-modal button:hover { background: var(--openidea-border, #444); }
+
+#yolo-banner {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  z-index: 100;
+  padding: 8px 10px;
+  border-radius: 4px;
+  background: var(--openidea-bg-elevated, #2a2a2a);
+  border: 1px solid var(--openidea-warning, #d9a441);
+  color: var(--openidea-fg, #cccccc);
+  font: 12px/1.4 var(--openidea-font-ui, system-ui, sans-serif);
+}

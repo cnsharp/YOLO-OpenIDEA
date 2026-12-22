@@ -1,0 +1,39 @@
+{
+  "properties": {
+    "skipEnabled": {
+      "type": "boolean",
+      "title": "Skip permissions by default",
+      "group": "Launch",
+      "default": false,
+      "description": "Pre-check the toolbar's Skip permissions (YOLO mode) toggle."
+    },
+    "resumeMode": {
+      "type": "boolean",
+      "title": "Resume last session by default",
+      "group": "Launch",
+      "default": false,
+      "description": "Pre-check the Resume session toggle."
+    },
+    "suppressSkipWarning": {
+      "type": "boolean",
+      "title": "Suppress the skip-permissions warning",
+      "group": "Launch",
+      "default": false
+    },
+    "shell": {
+      "type": "string",
+      "title": "Shell program for agent terminals",
+      "group": "Terminal",
+      "default": "zsh",
+      "description": "Must be granted as process:<program> in Settings > Plugins."
+    },
+    "shellArgs": {
+      "type": "array",
+      "title": "Shell arguments",
+      "group": "Terminal",
+      "items": { "type": "string" },
+      "default": ["-li"],
+      "description": "Login + interactive flags. Do not add -c: the CLI is typed into the terminal, and -c consumes the following argument and exits."
+    }
+  }
+}

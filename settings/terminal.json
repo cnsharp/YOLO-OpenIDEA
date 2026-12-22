@@ -1,0 +1,25 @@
+{
+  "properties": {
+    "linkColor": {
+      "type": "string",
+      "title": "Terminal hyperlink colour",
+      "group": "Terminal",
+      "presentation": "color",
+      "default": "#1E64B4"
+    },
+    "fontFamily": {
+      "type": "string",
+      "title": "Terminal font family",
+      "group": "Terminal",
+      "presentation": "font",
+      "default": "",
+      "description": "Only monospaced fonts are listed. Applies to newly launched terminals. Leave empty for the built-in monospace stack."
+    },
+    "fontSize": {
+      "type": "integer",
+      "title": "Terminal font size",
+      "group": "Terminal",
+      "default": 13
+    }
+  }
+}

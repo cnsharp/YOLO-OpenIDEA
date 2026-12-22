@@ -1,0 +1,55 @@
+id = "yolo.openidea"
+name = "YOLO Agents"
+version = "0.1.0"
+icon = "icons/yolo-plugin.svg"
+icon-dark = "icons/yolo-plugin-dark.svg"
+description = "Launch terminal coding agents in a right-side tool window, with clickable paths and URLs in their output."
+authors = ["YOLO"]
+engines.openidea = "^1.23"
+wasm = "dist/plugin.wasm"
+activation = ["on-view:yolo", "on-command:yolo.open", "on-schedule:3600"]
+
+[capabilities]
+required = ["project.read", "events", "storage"]
+optional = ["process:zsh", "process:bash", "clipboard", "net:raw.githubusercontent.com", "process:npm", "process:pip3", "process:brew", "process:python3", "fs.write:/tmp"]
+
+[[contributes.views]]
+id = "yolo"
+title = "Agent YOLO"
+icon = "icons/yolo.svg"
+location = "right"
+web = "web/index.html"
+header = "none"
+
+[[contributes.commands]]
+id = "yolo.open"
+title = "YOLO: Focus Agents Panel"
+category = "YOLO"
+
+[[contributes.commands]]
+id = "yolo.manage"
+title = "YOLO: Manage Agents"
+category = "YOLO"
+
+[[contributes.commands]]
+id = "yolo.settings"
+title = "YOLO: Settings"
+category = "YOLO"
+
+[[contributes.webTabs]]
+id = "manager"
+title = "Agent Manager"
+icon = "icons/yolo-plugin.svg"
+iconDark = "icons/yolo-plugin-dark.svg"
+web = "web/manager/index.html"
+keepAlive = true
+restorable = true
+
+[[contributes.webTabs]]
+id = "settings"
+title = "YOLO Settings"
+icon = "icons/yolo-plugin.svg"
+iconDark = "icons/yolo-plugin-dark.svg"
+web = "web/settings/index.html"
+keepAlive = true
+restorable = true

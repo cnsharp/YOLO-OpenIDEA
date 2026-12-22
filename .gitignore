@@ -1,0 +1,11 @@
+# Build output (reproducible via `openidea-plugin build .`)
+/target/
+/dist/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Logs
+*.log
