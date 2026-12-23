@@ -90,8 +90,16 @@ pub fn spawn(text: &str, ctx: &Invocation, store: &mut PtyStore) {
     // applies SIGWINCH on change), then exec the shell with the original args.
     let ctrl = format!("{}/yolo-pty-{}.ctl", host::fs::plugin_dir().unwrap_or_else(|_| "/tmp".into()), sid);
     let _ = host::fs::write_file(&ctrl, &format!("{cols} {rows}\n"));
+    // `script` creates a PTY with winsize 0x0 when the host has no terminal,
+    // so apply the initial size in the foreground (stdin is the PTY) before
+    // exec'ing the agent. The background watcher must redirect stdin from
+    // /dev/tty: inside `(...)&` the shell gives the child a non-tty stdin, so
+    // bare `stty` fails with "stdin isn't a terminal" and the size stays 0x0.
+    // Ignore TTOU/TTIN so the background job can use the controlling terminal.
     let watcher = format!(
-        "W='{ctrl}';(last='';while :;do IFS=' ' read -r c r<\"$W\" 2>/dev/null;if [ -n \"$c\" ] && [ \"$c\" != \"$last\" ];then stty cols \"$c\" rows \"$r\" 2>/dev/null;last=\"$c\";fi;sleep 0.2;done)&"
+        "trap '' TTOU TTIN; stty cols {cols} rows {rows} 2>/dev/null; \
+         W='{ctrl}';(last='';while :;do IFS=' ' read -r c r<\"$W\" 2>/dev/null;\
+         if [ -n \"$c\" ] && [ \"$c $r\" != \"$last\" ];then stty cols \"$c\" rows \"$r\" < /dev/tty 2>/dev/null;last=\"$c $r\";fi;sleep 0.2;done)&"
     );
     // `script` forces TERM=dumb when it starts with no TERM in the inherited
     // environment (the plugin host has none), and agent TUIs then disable
