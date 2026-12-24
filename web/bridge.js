@@ -219,6 +219,13 @@
     // agent CLI output is clean. Harmless for zsh/other shells.
     if (PTY_BACKEND === 'selfhosted') {
       post({ op: 'sptySpawn', sessionId: id, program: shell, args: shellArgs, cols, rows });
+      // If the first timer fire's client/view wasn't ready yet, nudge the
+      // plugin from this live window context so it rebinds the poll timer and
+      // flushes any undelivered output.
+      setTimeout(() => {
+        const s = sessions.get(id);
+        if (s && !s.started) post({ op: 'sptyPoll', sessionId: id });
+      }, 1500);
     } else {
       post({ op: 'pty-spawn', sessionId: id, program: shell, args: shellArgs, cols, rows, env: { BASH_SILENCE_DEPRECATION_WARNING: '1' } });
     }

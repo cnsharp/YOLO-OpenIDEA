@@ -26,6 +26,9 @@ pub struct Pty {
     pub timer: String,
     pub ctrl_path: String,
     pub started: bool,
+    /// Messages that could not be delivered yet (e.g. the view wasn't ready
+    /// on the very first timer fire). Retried before any newer output.
+    pub pending: Vec<String>,
 }
 
 /// All live sessions plus the timer-id → session-id index.
@@ -54,11 +57,25 @@ fn shell_quote(s: &str) -> String {
     }
 }
 
-fn send(sid: &str, msg: Value) {
+fn send_raw(text: &str) -> bool {
+    host::post_view_message("yolo", text).is_ok()
+}
+
+fn send(sid: &str, msg: Value) -> bool {
     // serde_json escapes control chars (ANSI, arrow keys) losslessly; the
     // hand-rolled escape_json in lib.rs does not.
-    let _ = host::post_view_message("yolo", &msg.to_string());
     let _ = sid;
+    send_raw(&msg.to_string())
+}
+
+fn queue_or_send(sid: &str, msg: Value, store: &mut PtyStore) {
+    if let Some(pty) = store.ptys.get_mut(sid) {
+        if !send(sid, msg.clone()) {
+            // Keep a bounded backlog; drop the oldest if the view is stuck.
+            if pty.pending.len() >= 16 { pty.pending.remove(0); }
+            pty.pending.push(msg.to_string());
+        }
+    }
 }
 
 fn err_msg(sid: &str, error: &str) {
@@ -136,6 +153,7 @@ pub fn spawn(text: &str, ctx: &Invocation, store: &mut PtyStore) {
     store.timers.insert(timer.clone(), sid.clone());
     store.ptys.insert(sid.clone(), Pty {
         child, timer: timer.clone(), ctrl_path: ctrl, started: false,
+        pending: Vec::new(),
     });
 
     if let Err(e) = host::schedule(&timer, TIMER_MS) {
@@ -150,38 +168,7 @@ pub fn spawn(text: &str, ctx: &Invocation, store: &mut PtyStore) {
 /// Drain output for the session whose timer just fired.
 pub fn on_timer(timer_id: &str, store: &mut PtyStore) {
     let Some(sid) = store.timers.get(timer_id).cloned() else { return };
-    let mut finished = false;
-    let mut first = false;
-    let mut chunks = 0usize;
-    loop {
-        let Some(pty) = store.ptys.get(&sid) else { return };
-        let chunk = match pty.child.poll(POLL_BYTES) {
-            Ok(c) => c,
-            Err(e) => { err_msg(&sid, &format!("poll failed: {e}")); finished = true; break; }
-        };
-        if !chunk.stdout.is_empty() {
-            if !pty.started { first = true; }
-            send(&sid, json!({ "op": "sptyData", "sessionId": sid, "data": chunk.stdout }));
-        }
-        if !chunk.stderr.is_empty() {
-            if !pty.started { first = true; }
-            send(&sid, json!({ "op": "sptyData", "sessionId": sid, "data": chunk.stderr }));
-        }
-        chunks += 1;
-        if chunk.status.is_some() {
-            send(&sid, json!({ "op": "sptyExit", "sessionId": sid, "code": chunk.status }));
-            finished = true;
-            break;
-        }
-        if chunk.stdout.is_empty() && chunk.stderr.is_empty() || chunks >= MAX_CHUNKS_PER_FIRE {
-            break;
-        }
-    }
-    if first {
-        if let Some(pty) = store.ptys.get_mut(&sid) { pty.started = true; }
-        send(&sid, json!({ "op": "sptyStarted", "sessionId": sid }));
-    }
-    if finished {
+    if drain(&sid, store) {
         cleanup(&sid, store);
         return;
     }
@@ -190,6 +177,67 @@ pub fn on_timer(timer_id: &str, store: &mut PtyStore) {
         err_msg(&sid, &format!("reschedule failed: {e}"));
         cleanup(&sid, store);
     }
+}
+
+/// Frontend keep-alive: a view message carries the live window client, so
+/// re-scheduling from here rebinds the poll timer if the original client went
+/// stale and drains any output that was stuck in the pending backlog.
+pub fn poll_now(text: &str, store: &mut PtyStore) {
+    let v: Value = match serde_json::from_str(text) { Ok(v) => v, Err(_) => return };
+    let sid = v.get("sessionId").and_then(Value::as_str).unwrap_or_default();
+    if sid.is_empty() || !store.ptys.contains_key(sid) { return; }
+    let timer = format!("poll:{sid}");
+    if drain(sid, store) {
+        cleanup(sid, store);
+        return;
+    }
+    if let Err(e) = host::schedule(&timer, TIMER_MS) {
+        err_msg(sid, &format!("reschedule failed: {e}"));
+        cleanup(sid, store);
+    }
+}
+
+/// Returns true when the child has exited (session should be cleaned up).
+fn drain(sid: &str, store: &mut PtyStore) -> bool {
+    // Retry undelivered messages first, in order, before polling new output.
+    loop {
+        let Some(next) = store.ptys.get(sid).and_then(|p| p.pending.first().cloned()) else { break };
+        if !send_raw(&next) { return false; }
+        store.ptys.get_mut(sid).map(|p| p.pending.remove(0));
+    }
+    let mut first = false;
+    let mut chunks = 0usize;
+    loop {
+        let (chunk, was_started) = {
+            let Some(pty) = store.ptys.get(sid) else { return true };
+            (pty.child.poll(POLL_BYTES), pty.started)
+        };
+        let chunk = match chunk {
+            Ok(c) => c,
+            Err(e) => { err_msg(sid, &format!("poll failed: {e}")); return true; }
+        };
+        if !chunk.stdout.is_empty() {
+            if !was_started { first = true; }
+            queue_or_send(sid, json!({ "op": "sptyData", "sessionId": sid, "data": chunk.stdout }), store);
+        }
+        if !chunk.stderr.is_empty() {
+            if !was_started { first = true; }
+            queue_or_send(sid, json!({ "op": "sptyData", "sessionId": sid, "data": chunk.stderr }), store);
+        }
+        chunks += 1;
+        if chunk.status.is_some() {
+            queue_or_send(sid, json!({ "op": "sptyExit", "sessionId": sid, "code": chunk.status }), store);
+            return true;
+        }
+        if chunk.stdout.is_empty() && chunk.stderr.is_empty() || chunks >= MAX_CHUNKS_PER_FIRE {
+            break;
+        }
+    }
+    if first {
+        if let Some(pty) = store.ptys.get_mut(sid) { pty.started = true; }
+        queue_or_send(sid, json!({ "op": "sptyStarted", "sessionId": sid }), store);
+    }
+    false
 }
 
 /// Live input from the panel (view message, no timer).
