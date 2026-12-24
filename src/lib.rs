@@ -191,6 +191,10 @@ impl Views for Yolo {
                 pty::kill(&text, &mut self.ptys);
                 return Ok(());
             }
+            "sptyPoll" => {
+                pty::poll_now(&text, &mut self.ptys);
+                return Ok(());
+            }
             "openManager" => {
                 open_manager_tab()?;
                 return Ok(());
