@@ -1,0 +1,54 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip2
+
+      - name: Install openidea-plugin CLI
+        run: cargo install --locked --git https://github.com/l0ng-ai/openidea --tag v0.1.61 ide-host --bin openidea-plugin
+
+      - name: Verify tag matches plugin.toml
+        run: |
+          VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' plugin.toml | head -1)"
+          TAG="${GITHUB_REF_NAME#v}"
+          test "$TAG" = "$VERSION" || { echo "tag v$TAG != plugin.toml $VERSION"; exit 1; }
+
+      - name: Build wasm
+        run: openidea-plugin build .
+
+      - name: Prepare signing key
+        env:
+          OPENIDEA_SIGNING_KEY: ${{ secrets.OPENIDEA_SIGNING_KEY }}
+        run: |
+          test -n "$OPENIDEA_SIGNING_KEY" || { echo "missing OPENIDEA_SIGNING_KEY secret"; exit 1; }
+          printf '%s' "$OPENIDEA_SIGNING_KEY" > "$RUNNER_TEMP/yolo.key"
+          chmod 600 "$RUNNER_TEMP/yolo.key"
+
+      - name: Pack signed .oiplugin
+        run: |
+          VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' plugin.toml | head -1)"
+          openidea-plugin pack . --key "$RUNNER_TEMP/yolo.key" --publisher yolo \
+            --out "dist/yolo.openidea-${VERSION}.oiplugin"
+          openidea-plugin check "dist/yolo.openidea-${VERSION}.oiplugin"
+          shasum -a 256 "dist/yolo.openidea-${VERSION}.oiplugin"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.oiplugin
+          generate_release_notes: true
