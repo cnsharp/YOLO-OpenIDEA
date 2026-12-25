@@ -420,16 +420,6 @@
       case "data":
         byId(msg.sessionId)?.term.write(msg.data);
         break;
-      case "started": {
-        const s = byId(msg.sessionId);
-        if (s?.startingHint) {
-          // Erase the "→ Starting …" line (cursor sits on the line below it)
-          // so the CLI's real output starts clean at the top of the terminal.
-          s.term.write("\x1b[1A\x1b[2K\r");
-          s.startingHint = false;
-        }
-        break;
-      }
       case "spawned":
         onSpawned(msg);
         break;
@@ -777,6 +767,10 @@
         allowProposedApi: true,
         fontFamily: resolveMonoFont(),
         fontSize: userFontSize,
+        // xterm's default scrollback is 1000 lines: a long `codebuddy -r`
+        // replay overflows it immediately, evicting the top of the previous
+        // conversation. Keep enough history to scroll back through a resume.
+        scrollback: 100000,
         letterSpacing: 0,
         lineHeight: 1,
         cursorBlink: true,
@@ -828,7 +822,7 @@
     });
     session.term.onData((d) => {
       session.guard.onUserInput(d);
-      if (session.backend === "embedded") {
+      if (session.backend === "embedded" || session.backend === "selfhosted") {
         vscode.postMessage({ type: "input", sessionId: session.id, data: d });
       }
     });
@@ -855,13 +849,6 @@
         "(node-pty couldn't spawn a PTY here, so the agent runs in a real VS Code terminal instead.)"
       );
     } else {
-      if (msg.starting) {
-        // Tab was created the instant Launch was pressed; the agent CLI may
-        // take a few seconds to emit its first byte. Show immediate feedback,
-        // then erase this line when the first real output arrives (`started`).
-        s.startingHint = true;
-        s.term.writeln(`\u2192 Starting ${s.displayName}\u2026`);
-      }
       if (msg.replay) {
         s.term.write(msg.replay);
       }

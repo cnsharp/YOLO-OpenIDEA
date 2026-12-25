@@ -11,6 +11,10 @@
   const data = window.__YOLO_DATA__ || { agents: [], matchers: [] };
   const MAX_SESSIONS = 8;
   const CHUNK = 16 * 1024;
+  // PTY transport. 'selfhosted' bypasses the IDE's 256 KB web-frame PTY cap
+  // using the plugin's own start_stream channel; 'embedded' is the original
+  // IDE bridge (kept as a fallback). Switch here to revert without a rebuild.
+  const PTY_BACKEND = 'selfhosted';
   const sessions = new Map();
   const state = {};
   let sessionSeq = 0;
@@ -130,8 +134,10 @@
   }
 
   function sendInput(sessionId, text) {
+    const s = sessions.get(sessionId);
+    const op = s && s.backend === 'selfhosted' ? 'sptyInput' : 'pty-input';
     for (let i = 0; i < text.length; i += CHUNK) {
-      post({ op: 'pty-input', sessionId, data: text.slice(i, i + CHUNK) });
+      post({ op, sessionId, data: text.slice(i, i + CHUNK) });
     }
   }
 
@@ -199,7 +205,7 @@
       // contain the "-c" substring.
       .filter((f) => typeof f === 'string' && !/^-[a-zA-Z]*c[a-zA-Z]*$/.test(f));
     const shellArgs = [...(loginArgs.length ? loginArgs : ['-li']), '-c', cmdLine];
-    sessions.set(id, { agent, cols, rows, started: false, fallback: false, shell, shellArgs });
+    sessions.set(id, { agent, cols, rows, started: false, fallback: false, shell, shellArgs, backend: PTY_BACKEND });
     // Create the panel tab IMMEDIATELY so the user sees the launch took effect.
     // Previously the tab only appeared on the first pty-data, and the agent CLI
     // can take 2-3 s to emit anything (login shell + nvm + CLI init) — which
@@ -207,11 +213,22 @@
     toPanel({
       type: 'spawned', sessionId: id, agentId: agent.id,
       displayName: agent.displayName, iconUri: agent.iconUri,
-      command: agent.command, backend: 'embedded', starting: true,
+      command: agent.command, backend: PTY_BACKEND,
     });
     // Silence macOS bash's "default shell is now zsh" startup notice so the
     // agent CLI output is clean. Harmless for zsh/other shells.
-    post({ op: 'pty-spawn', sessionId: id, program: shell, args: shellArgs, cols, rows, env: { BASH_SILENCE_DEPRECATION_WARNING: '1' } });
+    if (PTY_BACKEND === 'selfhosted') {
+      post({ op: 'sptySpawn', sessionId: id, program: shell, args: shellArgs, cols, rows });
+      // If the first timer fire's client/view wasn't ready yet, nudge the
+      // plugin from this live window context so it rebinds the poll timer and
+      // flushes any undelivered output.
+      setTimeout(() => {
+        const s = sessions.get(id);
+        if (s && !s.started) post({ op: 'sptyPoll', sessionId: id });
+      }, 1500);
+    } else {
+      post({ op: 'pty-spawn', sessionId: id, program: shell, args: shellArgs, cols, rows, env: { BASH_SILENCE_DEPRECATION_WARNING: '1' } });
+    }
   }
 
   function onPanelMessage(msg) {
@@ -250,12 +267,15 @@
         break;
       }
       case 'resize': {
-        if (!sessions.has(msg.sessionId)) break;
-        post({
-          op: 'pty-resize', sessionId: msg.sessionId,
-          cols: clampInt(msg.cols, 2, 500, 100),
-          rows: clampInt(msg.rows, 1, 500, 28),
-        });
+        const s = sessions.get(msg.sessionId);
+        if (!s) break;
+        const cols = clampInt(msg.cols, 2, 500, 100);
+        const rows = clampInt(msg.rows, 1, 500, 28);
+        if (s.backend === 'selfhosted') {
+          post({ op: 'sptyResize', sessionId: msg.sessionId, cols, rows });
+        } else {
+          post({ op: 'pty-resize', sessionId: msg.sessionId, cols, rows });
+        }
         break;
       }
       case 'closeSession':
@@ -264,12 +284,15 @@
           { label: 'Cancel', value: 'cancel' },
         ]).then((choice) => {
           if (choice === 'close' && sessions.has(msg.sessionId)) {
-            // The IDE's pty-kill is a silent stop: it marks the session stopped
-            // before killing, so its flush() never emits pty-exit. Close the tab
-            // locally instead of waiting for a notification that never comes.
+            const s = sessions.get(msg.sessionId);
+            // Close the tab locally; both transports are silent-stop on kill.
             sessions.delete(msg.sessionId);
             toPanel({ type: 'sessionClosed', sessionId: msg.sessionId });
-            post({ op: 'pty-kill', sessionId: msg.sessionId });
+            if (s && s.backend === 'selfhosted') {
+              post({ op: 'sptyKill', sessionId: msg.sessionId });
+            } else {
+              post({ op: 'pty-kill', sessionId: msg.sessionId });
+            }
           }
         });
         break;
@@ -336,6 +359,32 @@
     try { m = JSON.parse(text); } catch { return; }
 
     switch (m.op) {
+      // ---- Self-hosted PTY channel (Rust start_stream, no 256 KB cap) ----
+      case 'sptyData': {
+        const s = sessions.get(m.sessionId);
+        if (!s) break;
+        s.started = true;
+        toPanel({ type: 'data', sessionId: m.sessionId, data: m.data });
+        break;
+      }
+      case 'sptyExit': {
+        sessions.delete(m.sessionId);
+        toPanel({ type: 'sessionClosed', sessionId: m.sessionId });
+        break;
+      }
+      case 'sptyError': {
+        const s = sessions.get(m.sessionId);
+        sessions.delete(m.sessionId);
+        toPanel({ type: 'sessionClosed', sessionId: m.sessionId });
+        // Capability not granted (or spawn failed) → fall back to the IDE bridge.
+        if (s) {
+          banner('Self-hosted PTY failed (' + (m.error || 'unknown') + ') — fell back to the IDE terminal bridge.');
+          post({ op: 'pty-spawn', sessionId: m.sessionId, program: s.shell, args: s.shellArgs, cols: s.cols, rows: s.rows, env: { BASH_SILENCE_DEPRECATION_WARNING: '1' } });
+          sessions.set(m.sessionId, { ...s, backend: 'embedded', started: false });
+          toPanel({ type: 'spawned', sessionId: m.sessionId, agentId: s.agent.id, displayName: s.agent.displayName, iconUri: s.agent.iconUri, command: s.agent.command, backend: 'embedded', starting: true });
+        }
+        break;
+      }
       case 'pty-data': {
         // ALWAYS ack, even if the session is gone. The IDE's PTY bridge sends
         // one chunk at a time and waits for the matching sequence before the
@@ -346,12 +395,7 @@
         post({ op: 'pty-ack', sessionId: m.sessionId, sequence: m.sequence });
         const s = sessions.get(m.sessionId);
         if (!s) break;
-        if (!s.started) {
-          s.started = true;
-          // Tab was already created at launch time; just clear the "Starting…"
-          // hint and write the first real output.
-          toPanel({ type: 'started', sessionId: m.sessionId });
-        }
+        s.started = true;
         toPanel({ type: 'data', sessionId: m.sessionId, data: m.data });
         break;
       }

@@ -11,7 +11,7 @@ activation = ["on-view:yolo", "on-command:yolo.open", "on-schedule:3600"]
 
 [capabilities]
 required = ["project.read", "events", "storage"]
-optional = ["process:zsh", "process:bash", "clipboard", "net:raw.githubusercontent.com", "process:npm", "process:pip3", "process:brew", "process:python3", "fs.write:/tmp"]
+optional = ["process:zsh", "process:bash", "process:/usr/bin/script", "clipboard", "net:raw.githubusercontent.com", "process:npm", "process:pip3", "process:brew", "process:python3", "fs.write:/tmp"]
 
 [[contributes.views]]
 id = "yolo"
