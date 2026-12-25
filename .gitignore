@@ -9,3 +9,6 @@
 
 # Logs
 *.log
+
+# OpenIDEA project metadata
+.openidea/
