@@ -767,6 +767,10 @@
         allowProposedApi: true,
         fontFamily: resolveMonoFont(),
         fontSize: userFontSize,
+        // xterm's default scrollback is 1000 lines: a long `codebuddy -r`
+        // replay overflows it immediately, evicting the top of the previous
+        // conversation. Keep enough history to scroll back through a resume.
+        scrollback: 100000,
         letterSpacing: 0,
         lineHeight: 1,
         cursorBlink: true,
