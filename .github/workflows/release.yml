@@ -4,6 +4,12 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to release (e.g. v0.1.0)'
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -11,6 +17,8 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
 
@@ -20,12 +28,16 @@ jobs:
           targets: wasm32-wasip2
 
       - name: Install openidea-plugin CLI
-        run: cargo install --locked --git https://github.com/l0ng-ai/openidea --tag v0.1.61 ide-host --bin openidea-plugin
+        run: |
+          curl -fsSL https://github.com/l0ng-ai/openidea/releases/download/v0.1.61/openidea-plugin-linux-x86_64.gz \
+            | gunzip > "$RUNNER_TEMP/openidea-plugin"
+          chmod +x "$RUNNER_TEMP/openidea-plugin"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
 
       - name: Verify tag matches plugin.toml
         run: |
           VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' plugin.toml | head -1)"
-          TAG="${GITHUB_REF_NAME#v}"
+          TAG="${TAG#v}"
           test "$TAG" = "$VERSION" || { echo "tag v$TAG != plugin.toml $VERSION"; exit 1; }
 
       - name: Build wasm
@@ -50,5 +62,6 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ env.TAG }}
           files: dist/*.oiplugin
           generate_release_notes: true
