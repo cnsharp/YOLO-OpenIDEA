@@ -115,12 +115,14 @@ pub fn spawn(text: &str, ctx: &Invocation, store: &mut PtyStore) {
     // Ignore TTOU/TTIN so the background job can use the controlling terminal.
     // `last` starts at the initial size: with `last=''` the watcher's first
     // poll 0.2 s later re-applies the same stty, sending a spurious SIGWINCH
-    // right while the TUI draws its startup frame. CodeBuddy's TUI does not
-    // use the alternate screen or clear on redraw, so that extra resize leaves
-    // duplicated/ghosted lines below the prompt.
+    // right while a TUI draws its startup frame. TUIs that redraw without the
+    // alternate screen or a full clear (erase-by-line only) leave duplicated
+    // ghosted lines below the prompt when that happens. The 0.8 s startup grace lets
+    // early layout settles coalesce into a single (latest) size after the
+    // startup frame, instead of interrupting it with SIGWINCH.
     let watcher = format!(
         "trap '' TTOU TTIN; stty cols {cols} rows {rows} 2>/dev/null; \
-         W='{ctrl}';(last='{cols} {rows}';while :;do IFS=' ' read -r c r<\"$W\" 2>/dev/null;\
+         W='{ctrl}';(last='{cols} {rows}';sleep 0.8;while :;do IFS=' ' read -r c r<\"$W\" 2>/dev/null;\
          if [ -n \"$c\" ] && [ \"$c $r\" != \"$last\" ];then stty cols \"$c\" rows \"$r\" < /dev/tty 2>/dev/null;last=\"$c $r\";fi;sleep 0.2;done)&"
     );
     // `script` forces TERM=dumb when it starts with no TERM in the inherited

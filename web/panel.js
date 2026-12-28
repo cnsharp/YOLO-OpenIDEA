@@ -852,7 +852,11 @@
       if (msg.replay) {
         s.term.write(msg.replay);
       }
-      if (s.term.cols > 0 && s.term.rows > 0) {
+      // The IDE bridge needed a +1/-1 row nudge to emit SIGWINCH after spawn.
+      // The self-hosted PTY sets the exact winsize in the foreground before
+      // exec; an extra resize while the agent TUI draws its startup frame
+      // leaves ghosted lines (TUIs that erase by line don't clear on redraw).
+      if (msg.backend !== "selfhosted" && s.term.cols > 0 && s.term.rows > 0) {
         vscode.postMessage({ type: "resize", sessionId: s.id, cols: s.term.cols, rows: s.term.rows + 1 });
         vscode.postMessage({ type: "resize", sessionId: s.id, cols: s.term.cols, rows: s.term.rows });
       }

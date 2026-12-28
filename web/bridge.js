@@ -206,6 +206,37 @@
       .filter((f) => typeof f === 'string' && !/^-[a-zA-Z]*c[a-zA-Z]*$/.test(f));
     const shellArgs = [...(loginArgs.length ? loginArgs : ['-li']), '-c', cmdLine];
     sessions.set(id, { agent, cols, rows, started: false, fallback: false, shell, shellArgs, backend: PTY_BACKEND });
+    if (PTY_BACKEND === 'selfhosted') {
+      // The tab bar only appears once the first tab is created, shrinking
+      // #content by ~1 row. Spawning with the pre-tab dims and resizing right
+      // after sends SIGWINCH while the agent TUI draws its startup frame,
+      // leaving ghosted lines (TUIs that erase by line don't clear on redraw).
+      // Arm the spawn state
+      // BEFORE notifying the panel so an immediate post-layout resize can set
+      // the final winsize; a short fallback spawns if no resize arrives.
+      const spawn = (c, r) => {
+        const s = sessions.get(id);
+        if (!s || s.spawned) return;
+        s.spawned = true;
+        s.appliedCols = c; s.appliedRows = r;
+        clearTimeout(s.spawnTimer);
+        post({ op: 'sptySpawn', sessionId: id, program: shell, args: shellArgs, cols: c, rows: r });
+        // If the first timer fire's client/view wasn't ready yet, nudge the
+        // plugin from this live window context so it rebinds the poll timer and
+        // flushes any undelivered output.
+        setTimeout(() => {
+          const cur = sessions.get(id);
+          if (cur && !cur.started) post({ op: 'sptyPoll', sessionId: id });
+        }, 1500);
+      };
+      const s = sessions.get(id);
+      s.spawned = false;
+      s.appliedCols = cols; s.appliedRows = rows;
+      s.pendingSpawn = spawn;
+      s.spawnTimer = setTimeout(() => spawn(cols, rows), 400);
+    } else {
+      post({ op: 'pty-spawn', sessionId: id, program: shell, args: shellArgs, cols, rows, env: { BASH_SILENCE_DEPRECATION_WARNING: '1' } });
+    }
     // Create the panel tab IMMEDIATELY so the user sees the launch took effect.
     // Previously the tab only appeared on the first pty-data, and the agent CLI
     // can take 2-3 s to emit anything (login shell + nvm + CLI init) — which
@@ -215,20 +246,6 @@
       displayName: agent.displayName, iconUri: agent.iconUri,
       command: agent.command, backend: PTY_BACKEND,
     });
-    // Silence macOS bash's "default shell is now zsh" startup notice so the
-    // agent CLI output is clean. Harmless for zsh/other shells.
-    if (PTY_BACKEND === 'selfhosted') {
-      post({ op: 'sptySpawn', sessionId: id, program: shell, args: shellArgs, cols, rows });
-      // If the first timer fire's client/view wasn't ready yet, nudge the
-      // plugin from this live window context so it rebinds the poll timer and
-      // flushes any undelivered output.
-      setTimeout(() => {
-        const s = sessions.get(id);
-        if (s && !s.started) post({ op: 'sptyPoll', sessionId: id });
-      }, 1500);
-    } else {
-      post({ op: 'pty-spawn', sessionId: id, program: shell, args: shellArgs, cols, rows, env: { BASH_SILENCE_DEPRECATION_WARNING: '1' } });
-    }
   }
 
   function onPanelMessage(msg) {
@@ -272,7 +289,24 @@
         const cols = clampInt(msg.cols, 2, 500, 100);
         const rows = clampInt(msg.rows, 1, 500, 28);
         if (s.backend === 'selfhosted') {
-          post({ op: 'sptyResize', sessionId: msg.sessionId, cols, rows });
+          if (!s.spawned && s.pendingSpawn) {
+            // Wait for startup layout to settle, then spawn once at the final
+            // size so no SIGWINCH hits the TUI's first frame.
+            s.appliedCols = cols; s.appliedRows = rows;
+            clearTimeout(s.spawnTimer);
+            s.spawnTimer = setTimeout(() => s.pendingSpawn(cols, rows), 120);
+            break;
+          }
+          if (cols === s.appliedCols && rows === s.appliedRows) break;
+          // Coalesce rapid resizes so the in-PTY watcher only ever sees the
+          // final size, never an intermediate one.
+          clearTimeout(s.resizeTimer);
+          s.resizeTimer = setTimeout(() => {
+            const cur = sessions.get(msg.sessionId);
+            if (!cur || !cur.spawned) return;
+            cur.appliedCols = cols; cur.appliedRows = rows;
+            post({ op: 'sptyResize', sessionId: msg.sessionId, cols, rows });
+          }, 250);
         } else {
           post({ op: 'pty-resize', sessionId: msg.sessionId, cols, rows });
         }
