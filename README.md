@@ -137,14 +137,13 @@ text can be select-all / copied — instead of Claude Code opening external VS C
 
 Drag-and-drop: OpenIDEA's sandboxed web frame never exposes host file paths —
 `openidea.onFileDrop` only delivers `{ name, data }` bytes. The bridge forwards
-those to the WASM component, which creates `/tmp/agent-yolo/` (via a granted
-shell — the SDK has no mkdir) and writes `yolo-drop-*` files there (short path
-agents reference easily), then sends the host paths back; the page types
-those paths into the terminal. Writing `/tmp` needs the optional `fs.write:/tmp`
-capability approved in Settings › Plugins › Agent YOLO; if it isn't approved
-(or on native Windows without Git Bash), it falls back to the plugin's private
-directory, which needs no grant. The copied panel's own DOM drop handler is
-kept only as a fallback for the same flow.
+those to the WASM component, which writes `yolo-drop-*` files into the
+plugin-private directory (`host::fs::plugin_dir()`, 0700 directory / 0600
+files) and sends the host paths back; the page types those paths into the
+terminal. No `fs.write` grant is needed, and dropped bytes stay private to the
+current OS account rather than being copied into a shared `/tmp` directory.
+The copied panel's own DOM drop handler is kept only as a fallback for the
+same flow.
 
 Installed-agent detection runs in one login-shell invocation (`command -v` over
 all catalog commands), reusing the same `process:zsh` / `process:bash` grant as
@@ -169,6 +168,16 @@ reopening focuses the existing tab; messages use `post_tab_message` rather than
 Installs and version probes run through the same granted login shell as agent
 terminals, so no per-agent process grants are needed. npm / pip / brew commands
 are built from each agent's `install` spec exactly as in the VSC port.
+
+**Install-action security note:** many `shell`-type install actions in
+`web/agents.json` download a script over HTTPS and pipe it directly to a shell —
+for example `curl -fsSL https://claude.ai/install.sh | bash` on macOS/Linux and
+`irm https://claude.ai/install.ps1 | iex` on Windows. Others run `npm install -g`,
+`python3 -m pip install`, or `brew install`. These commands come from the vendor
+specs bundled with the plugin and execute with your user privileges inside the
+granted login shell; the plugin neither reviews nor sandboxes the downloaded
+scripts. Only use Install / Update / Update all for vendors whose install scripts
+you have inspected and trust.
 
 Known divergences from IDEA / VS Code:
 - Ctrl+T / Esc are passed to xterm as raw bytes (no IDE-level key interception).

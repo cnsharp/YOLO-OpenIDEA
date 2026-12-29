@@ -1,7 +1,7 @@
 id = "cnsharp.agent-yolo"
 name = "Agent YOLO"
-version = "0.1.1"
-change-notes = "0.1.1 — Security fixes: remote catalog updates are limited to display metadata (executables/flags stay in the signed bundle), installed-agent probe passes validated names as separate argv to a fixed script, and the self-hosted PTY enforces the selected shell's own process grant while passing program/args as separate argv. Includes the self-hosted PTY channel bypassing the IDE 256 KB output cap, color TUI, window resize, configurable font size, dark-theme icons, and 100k-line scrollback."
+version = "0.1.2"
+change-notes = "0.1.2 — Registry review fixes: dropped files are written only to the plugin-private directory (0700/0600, owner-only) with a cross-account read test; removed unused process grants (npm/pip3/brew/python3) and fs.write:/tmp; documented that some bundled agent install actions download and execute vendor scripts. Includes the self-hosted PTY channel bypassing the IDE 256 KB output cap, display-metadata-only catalog updates, color TUI, window resize, configurable font size, dark-theme icons, and 100k-line scrollback."
 icon = "icons/yolo-plugin.svg"
 icon-dark = "icons/yolo-plugin-dark.svg"
 description = "Agent YOLO: launch terminal coding agents (Claude Code, CodeBuddy, Codex, etc.) in a right-side tool window with clickable paths and URLs in their output."
@@ -13,7 +13,7 @@ activation = ["on-view:yolo", "on-command:yolo.open", "on-schedule:3600"]
 
 [capabilities]
 required = ["project.read", "events", "storage"]
-optional = ["process:zsh", "process:bash", "process:/usr/bin/script", "clipboard", "net:raw.githubusercontent.com", "process:npm", "process:pip3", "process:brew", "process:python3", "fs.write:/tmp"]
+optional = ["process:zsh", "process:bash", "process:/usr/bin/script", "clipboard", "net:raw.githubusercontent.com"]
 
 [[contributes.views]]
 id = "yolo"

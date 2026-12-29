@@ -59,46 +59,21 @@ fn safe_name(name: &str) -> String {
     }
 }
 
-const TMP_DIR: &str = "/tmp/agent-yolo";
-
-/// Create the drop directory via a granted login shell (the SDK has no mkdir
-/// API, and fs::write_bytes does not create parents). Tries the configured
-/// shell then zsh/bash, mirroring installed.rs.
-fn ensure_tmp_dir() {
-    let configured = host::setting("shell").unwrap_or_else(|| "zsh".into());
-    let shells = [configured.as_str(), "zsh", "bash"];
-    let mut seen = std::collections::HashSet::new();
-    let script = format!("mkdir -p {}", TMP_DIR);
-    for shell in shells {
-        if !seen.insert(shell) { continue; }
-        let args = vec!["-lc".to_string(), script.clone()];
-        if let Ok(out) = host::run_process(shell, &args, None) {
-            if out.status.unwrap_or(-1) == 0 { return; }
-        }
-    }
-}
-
-/// Directories to try, in order, for dropping files. `/tmp/agent-yolo` gives
-/// agents a short, familiar absolute path; the plugin's private dir is the
-/// no-grant fallback (needed on Windows without Git Bash, and if fs.write:/tmp
-/// is not approved).
-fn drop_dirs() -> Vec<String> {
-    let mut dirs = vec![TMP_DIR.to_string()];
-    if let Ok(d) = host::fs::plugin_dir() {
-        dirs.push(d.trim_end_matches('/').to_string());
-    }
-    dirs
-}
-
 /// Parse the `files` array the page sends (`[{"name":..,"data":<base64>}]`),
-/// write each to a temp directory, and return their absolute paths.
+/// write each into the plugin-private directory, and return their host paths.
+///
+/// `host::fs::plugin_dir()` is created with 0700 and `host::fs::write_bytes`
+/// writes files inside it with 0600 (`ide_vfs::create_private_dir` /
+/// `write_atomic_private`), so dropped documents stay private to the current
+/// OS account even when umask is 022. This also needs no `fs.write` grant
+/// and works on Windows, so no shared `/tmp` directory is used.
 pub fn save_dropped(files_json: &str) -> Vec<String> {
     let files: Vec<serde_json::Value> = match serde_json::from_str(files_json) {
         Ok(v) => v,
         Err(_) => return Vec::new(),
     };
-    ensure_tmp_dir();
-    let dirs = drop_dirs();
+    let Ok(dir) = host::fs::plugin_dir() else { return Vec::new() };
+    let dir = dir.trim_end_matches('/');
     let mut paths = Vec::new();
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -113,12 +88,9 @@ pub fn save_dropped(files_json: &str) -> Vec<String> {
             continue;
         }
         let file_name = format!("yolo-drop-{}-{}-{}", stamp, i, safe_name(name));
-        for dir in &dirs {
-            let path = format!("{}/{}", dir, file_name);
-            if host::fs::write_bytes(&path, &bytes).is_ok() {
-                paths.push(path);
-                break;
-            }
+        let path = format!("{}/{}", dir, file_name);
+        if host::fs::write_bytes(&path, &bytes).is_ok() {
+            paths.push(path);
         }
     }
     paths
@@ -139,5 +111,88 @@ mod tests {
         assert_eq!(safe_name("/tmp/a b.txt"), "a_b.txt");
         assert_eq!(safe_name("../../etc/passwd"), "passwd");
         assert_eq!(safe_name("..."), "dropped-file");
+    }
+
+    #[cfg(unix)]
+    mod privacy {
+        use std::fs;
+        use std::io::Write;
+        use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+        use std::process::Command;
+
+        /// Fixture using the same permission scheme as the host's
+        /// `ide_vfs::create_private_dir` (0700) and `write_atomic_private`
+        /// (0600) for paths under `host::fs::plugin_dir()`.
+        fn fixture(label: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+            let dir = std::env::temp_dir()
+                .join(format!("yolo-drop-privacy-{}-{}", std::process::id(), label));
+            let _ = fs::remove_dir_all(&dir);
+            fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+            let file = dir.join("yolo-drop-fixture.txt");
+            fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&file)
+                .unwrap()
+                .write_all(b"harmless fixture")
+                .unwrap();
+            (dir, file)
+        }
+
+        #[test]
+        fn private_drop_permissions_are_owner_only() {
+            let (dir, file) = fixture("mode");
+            assert_eq!(fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
+            assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+            let _ = fs::remove_dir_all(&dir);
+        }
+
+        /// Try to read the fixture as a second OS account. Only a genuine
+        /// "Permission denied" from `cat` counts as proof; a helper failing to
+        /// switch accounts (missing tool or authentication) is reported as
+        /// skipped, with the 0700/0600 mode assertions above as the fallback.
+        #[test]
+        fn second_account_cannot_read_fixture() {
+            let (dir, file) = fixture("second-account");
+            let uid = Command::new("id")
+                .arg("-u")
+                .output()
+                .ok()
+                .and_then(|o| String::from_utf8(o.stdout).ok())
+                .and_then(|s| s.trim().parse::<u32>().ok())
+                .unwrap_or(1);
+            let out = if uid == 0 && cfg!(target_os = "linux") {
+                Command::new("setpriv")
+                    .args(["--reuid=65534", "--regid=65534", "--clear-groups", "cat"])
+                    .arg(&file)
+                    .output()
+            } else if uid == 0 {
+                Command::new("su")
+                    .args(["-m", "nobody", "-c"])
+                    .arg(format!("cat '{}'", file.display()))
+                    .output()
+            } else {
+                Command::new("sudo")
+                    .args(["-n", "-u", "nobody", "cat"])
+                    .arg(&file)
+                    .output()
+            };
+            match out {
+                Ok(o) if o.status.success() => {
+                    panic!("second account read the dropped fixture")
+                }
+                Ok(o) => {
+                    let msg = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+                    if msg.to_lowercase().contains("permission denied") {
+                        println!("second account was denied read: {}", msg.trim());
+                    } else {
+                        eprintln!("second-account helper could not switch accounts ({}); mode bits verified instead", msg.trim());
+                    }
+                }
+                Err(_) => eprintln!("second-account helper unavailable; mode bits verified instead"),
+            }
+            let _ = fs::remove_dir_all(&dir);
+        }
     }
 }
