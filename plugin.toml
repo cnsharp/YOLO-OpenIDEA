@@ -1,5 +1,5 @@
 id = "yolo.openidea"
-name = "YOLO Agents"
+name = "Agent YOLO"
 version = "0.1.0"
 change-notes = "0.1.0 — Self-hosted PTY channel bypassing the IDE 256 KB output cap, with color TUI support, window resize handling, configurable font size, dark-theme icons, and 100k-line scrollback for resume history."
 icon = "icons/yolo-plugin.svg"

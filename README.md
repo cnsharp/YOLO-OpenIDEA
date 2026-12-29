@@ -1,6 +1,6 @@
-# YOLO Agents for OpenIDEA
+# Agent YOLO for OpenIDEA
 
-A port of the [YOLO IntelliJ plugin](https://github.com/cnsharp/YOLO-IntelliJ) to OpenIDEA. It adds a right-side **YOLO Agents**
+A port of the [YOLO IntelliJ plugin](https://github.com/cnsharp/YOLO-IntelliJ) to OpenIDEA. It adds a right-side **Agent YOLO**
 tool window with an agent picker, a Launch button, one xterm tab per launched
 agent, Skip-permissions / Resume toggles, and clickable paths / URLs / symbols in
 terminal output.
@@ -62,7 +62,7 @@ and the plugin uses a POSIX login shell everywhere:
   `process:bash`) or its full path `C:\Program Files\Git\bin\bash.exe`. Git Bash
   provides the POSIX shell, `command -v`, `printf` and the profile loading the
   launch and probe scripts rely on. Then grant `process:bash` in
-  Settings › Plugins › YOLO Agents and make sure the agent CLI (`claude`,
+  Settings › Plugins › Agent YOLO and make sure the agent CLI (`claude`,
   `codex`, …) is on that shell's PATH.
 
 Set `Shell arguments` to `["-li"]` (the default); it works in zsh, bash and
@@ -130,7 +130,7 @@ those to the WASM component, which creates `/tmp/agent-yolo/` (via a granted
 shell — the SDK has no mkdir) and writes `yolo-drop-*` files there (short path
 agents reference easily), then sends the host paths back; the page types
 those paths into the terminal. Writing `/tmp` needs the optional `fs.write:/tmp`
-capability approved in Settings › Plugins › YOLO Agents; if it isn't approved
+capability approved in Settings › Plugins › Agent YOLO; if it isn't approved
 (or on native Windows without Git Bash), it falls back to the plugin's private
 directory, which needs no grant. The copied panel's own DOM drop handler is
 kept only as a fallback for the same flow.
