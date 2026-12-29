@@ -46,17 +46,6 @@ const MAX_CHUNKS_PER_FIRE: usize = 8;
 /// Timer interval. SDK minimum is 250 ms.
 const TIMER_MS: u32 = 250;
 
-/// Quote a single argument so the shell passes it verbatim as one word.
-/// Single-quotes wrap everything; an embedded single quote is written as
-/// '\'' (close quote, escaped quote, reopen quote).
-fn shell_quote(s: &str) -> String {
-    if !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_./:+,".contains(&b)) {
-        s.to_string()
-    } else {
-        format!("'{}'", s.replace('\'', "'\\''"))
-    }
-}
-
 fn send_raw(text: &str) -> bool {
     host::post_view_message("yolo", text).is_ok()
 }
@@ -106,6 +95,7 @@ pub fn spawn(text: &str, ctx: &Invocation, store: &mut PtyStore) {
     // the inner command: a background stty watcher (reads the ctrl file and
     // applies SIGWINCH on change), then exec the shell with the original args.
     let ctrl = format!("{}/yolo-pty-{}.ctl", host::fs::plugin_dir().unwrap_or_else(|_| "/tmp".into()), sid);
+    let ctrl_quoted = ctrl.replace('\'', "'\\''");
     let _ = host::fs::write_file(&ctrl, &format!("{cols} {rows}\n"));
     // `script` creates a PTY with winsize 0x0 when the host has no terminal,
     // so apply the initial size in the foreground (stdin is the PTY) before
@@ -122,7 +112,7 @@ pub fn spawn(text: &str, ctx: &Invocation, store: &mut PtyStore) {
     // startup frame, instead of interrupting it with SIGWINCH.
     let watcher = format!(
         "trap '' TTOU TTIN; stty cols {cols} rows {rows} 2>/dev/null; \
-         W='{ctrl}';(last='{cols} {rows}';sleep 0.8;while :;do IFS=' ' read -r c r<\"$W\" 2>/dev/null;\
+         W='{ctrl_quoted}';(last='{cols} {rows}';sleep 0.8;while :;do IFS=' ' read -r c r<\"$W\" 2>/dev/null;\
          if [ -n \"$c\" ] && [ \"$c $r\" != \"$last\" ];then stty cols \"$c\" rows \"$r\" < /dev/tty 2>/dev/null;last=\"$c $r\";fi;sleep 0.2;done)&"
     );
     // `script` forces TERM=dumb when it starts with no TERM in the inherited
@@ -130,19 +120,24 @@ pub fn spawn(text: &str, ctx: &Invocation, store: &mut PtyStore) {
     // colour — rendering everything black & white. Set a colour TERM both on
     // the spawned command (so script sees it) and in the inner shell (belt and
     // braces). 256color matches the xterm.js panel.
-    // Each arg MUST be quoted as a single shell word. In particular the `-c`
-    // command (e.g. "codebuddy -r") contains spaces; without quoting, the
-    // shell splits it and the agent's flags (-r, --skip, baseArgs) become
-    // positional params to the shell instead of reaching the agent — resume
-    // and other flags silently vanish. shell_quote wraps each arg in single
-    // quotes, escaping any embedded single quotes.
-    let quoted_args: Vec<String> = args.iter().map(|a| shell_quote(a)).collect();
-    let inner = format!("export TERM=xterm-256color; {watcher} exec {program} {}", quoted_args.join(" "));
+    // The program and its args are passed as separate argv after a dummy $0,
+    // never interpolated into shell text. That keeps `-c` command strings and
+    // user-configured shell paths out of the shell parser entirely.
+    let inner = format!("export TERM=xterm-256color; {watcher} exec \"$@\"");
 
     let mut cmd = host::Command::new("/usr/bin/script");
     cmd = cmd.arg("-q").arg("-F").arg("/dev/null")
-        .arg("/bin/sh").arg("-c").arg(&inner);
+        .arg("/bin/sh").arg("-c").arg(&inner).arg("yolo-pty")
+        .arg(&program).args(&args);
     cmd = cmd.env("BASH_SILENCE_DEPRECATION_WARNING", "1");
+
+    // The wrapper only requires process:/usr/bin/script, so check that the
+    // selected shell has its own process:<program> grant before launching it.
+    // The host resolves and hash-verifies the executable on this call.
+    if let Err(e) = host::run_process(&program, &["-c".to_string(), "true".to_string()], None) {
+        err_msg(&sid, &format!("shell {program} is not approved: {e}"));
+        return;
+    }
 
     let opts = host::ProcessOptions {
         max_output_bytes: Some(128 << 20),

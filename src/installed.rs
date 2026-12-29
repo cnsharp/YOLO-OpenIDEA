@@ -9,16 +9,22 @@ use openidea_plugin::{Invocation, host};
 
 use crate::catalog;
 
-/// The trailing `true` is essential: with `&& echo`, the loop's exit status is
-/// that of the LAST command — if the last agent isn't installed the shell
-/// returns 1 and the caller discards every detected command. stdout is the real
-/// signal here, so force a success status.
-fn probe_script(commands: &[String]) -> String {
-    format!(
-        "for c in {}; do command -v \"$c\" >/dev/null 2>&1 && echo \"$c\"; done; true",
-        commands.join(" ")
-    )
+/// Only simple executable names are ever probed; anything with whitespace or
+/// shell metacharacters is rejected before it reaches a shell.
+pub fn valid_command(command: &str) -> bool {
+    let bytes = command.as_bytes();
+    if bytes.is_empty() || bytes.len() > 64 || !bytes[0].is_ascii_lowercase() {
+        return false;
+    }
+    bytes.iter().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-_.".contains(b))
 }
+
+/// Fixed probe script. Commands are passed as separate argv elements after a
+/// dummy `$0`, never interpolated into shell text. The trailing `true` forces
+/// exit status 0: with `&& echo`, the loop's status is that of the LAST command
+/// and a missing agent would otherwise discard every detected command.
+const PROBE_SCRIPT: &str =
+    "for c in \"$@\"; do command -v \"$c\" >/dev/null 2>&1 && echo \"$c\"; done; true";
 
 /// Probe all catalog commands in one login-shell invocation and push the
 /// lowercase set to the panel. If no shell is granted, nothing is pushed and
@@ -38,7 +44,6 @@ pub fn probe_and_push(_ctx: &Invocation) -> Vec<String> {
     // silently skipped the probe and pushed an empty installed set. The global
     // run still uses the granted login shell (cwd defaults to the home dir),
     // which is all `command -v` needs.
-    let script = probe_script(&commands);
     let configured = host::setting("shell").unwrap_or_else(|| "zsh".into());
     let shells = [configured.as_str(), "zsh", "bash"];
     let mut installed: Vec<String> = Vec::new();
@@ -47,7 +52,12 @@ pub fn probe_and_push(_ctx: &Invocation) -> Vec<String> {
         if !seen_shells.insert(shell) {
             continue;
         }
-        let args = vec!["-lc".to_string(), script.clone()];
+        let mut args = vec![
+            "-lc".to_string(),
+            PROBE_SCRIPT.to_string(),
+            "yolo-probe".to_string(),
+        ];
+        args.extend(commands.iter().cloned());
         match host::run_process(shell, &args, None) {
             Ok(output) if output.status.unwrap_or(-1) == 0 => {
                 installed = output
@@ -76,11 +86,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn builds_a_valid_probe_script() {
-        let cmds = vec!["claude".to_string(), "code-x".to_string()];
-        let script = probe_script(&cmds);
-        assert!(script.contains("for c in claude code-x"));
-        assert!(script.contains("command -v \"$c\""));
-        assert!(script.ends_with("; true"), "loop exit status must be forced to 0");
+    fn fixed_probe_script_uses_argv() {
+        assert!(PROBE_SCRIPT.contains("for c in \"$@\""));
+        assert!(PROBE_SCRIPT.ends_with("; true"), "loop exit status must be forced to 0");
+    }
+
+    #[test]
+    fn validates_command_names() {
+        assert!(valid_command("claude"));
+        assert!(valid_command("code-x"));
+        assert!(!valid_command("curl evil|sh"));
+        assert!(!valid_command("a;reboot"));
+        assert!(!valid_command("$(id)"));
+        assert!(!valid_command("../bin/sh"));
     }
 }

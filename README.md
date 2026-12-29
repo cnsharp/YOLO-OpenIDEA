@@ -33,23 +33,30 @@ loading the plugin from a fresh clone.
 openidea-plugin link
 ```
 
-Then in OpenIDEA: **Settings → Plugins → Reload**, and grant
-`process:zsh` (or `process:bash`) in the plugin's permissions. Without a shell
-grant the panel opens but Launch reports that approval is required.
+Then in OpenIDEA: **Settings → Plugins → Reload**, and grant both
+`process:/usr/bin/script` (the PTY wrapper) and `process:zsh` (or
+`process:bash` — the selected shell), plus `net:raw.githubusercontent.com`
+if you want catalog hot-updates. Without the shell grant the panel opens but
+Launch reports that the shell is not approved; `process:/usr/bin/script` alone
+is not enough.
 
 ## How agent launching works
 
-OpenIDEA's PTY bridge runs only an explicitly approved executable — it does no
-PATH lookup and supplies no fallback shell. Granting one login shell
-(`zsh -li` / `bash -li`) preserves the user's profile (nvm, etc.) and lets all
-agents in `web/agents.json` run by typing their command into the PTY. The panel
-sends `pty-spawn` with the granted shell and args `["-li"]`, then `pty-input`
-with `<command> <baseArgs> [skipFlag] [resumeFlag]\r`.
+The plugin owns a self-hosted PTY channel to avoid the IDE web-frame PTY
+bridge's 256 KB output cap (which kills sessions when an agent resumes long
+history). It spawns `/usr/bin/script -q -F /dev/null` under a fixed `/bin/sh -c`
+wrapper that sets `TERM=xterm-256color` and the initial window size, then
+`exec "$@"` — the selected shell (`zsh -li -c '<agent> [flags]'`) and its args
+are passed as separate argv, never interpolated into shell text. Output is
+polled on self-rescheduling timers and forwarded to the xterm.js panel via
+`post_view_message`; input and resize travel back as `sptyInput` / `sptyResize`.
 
-Use `-li` (login + interactive), **not** `-lic`: `-c` takes the next argument as
-a command string, so `bash -lic` with no following argument prints
-`-c: option requires an argument` and exits immediately — which closes the tab.
-The agent command is typed into the interactive shell, not passed via `-c`.
+Both capabilities are enforced separately: the host verifies the
+`process:/usr/bin/script` binary hash for the wrapper, and the plugin checks
+the selected shell's own `process:<program>` grant before starting the wrapper.
+Granting one login shell preserves the user's profile (nvm, etc.) and lets all
+agents in `web/agents.json` launch with their `baseArgs`, `skipFlag` and
+`resumeFlag` from the signed bundle.
 
 ### Cross-platform (Windows / Linux)
 
@@ -84,13 +91,17 @@ After changing shell or grants, reload the plugin once.
 
 Ported from YOLO-VSC's `agentCatalog.ts`. When the panel opens (or every hour),
 the Rust component fetches the official v2 catalog from
-`raw.githubusercontent.com/cnsharp/Agent-YOLO/main/meta/agents.json`, merges it
-into the bundled catalog by id (same stage-A rules as the other ports), caches
-the merged list and ETag in plugin storage, and pushes `agentsUpdated` to the
-page. The bridge rebuilds the dropdown on `init` — no plugin reload and no
-interruption to running PTY sessions. Network failures are silent and leave the
-current list untouched. The `net:raw.githubusercontent.com` grant is optional;
-without it the bundled catalog is used.
+`raw.githubusercontent.com/cnsharp/Agent-YOLO/main/meta/agents.json`, merges
+**display metadata only** (display name, icon, status) into the bundled catalog
+by id, caches the merged list and ETag in plugin storage, and pushes
+`agentsUpdated` to the page. Executables and launch flags always come from the
+signed bundle (`web/agents.json`); remote-only ids and remote `command` /
+`baseArgs` / `skipFlag` / `resumeFlag` values are ignored, so a changed feed can
+never introduce a new command or inject into the installed-agent probe. The
+bridge rebuilds the dropdown on `init` — no plugin reload and no interruption to
+running PTY sessions. Network failures are silent and leave the current list
+untouched. The `net:raw.githubusercontent.com` grant is optional; without it
+the bundled catalog is used.
 
 ## Settings
 
@@ -107,7 +118,7 @@ Settings tab; Settings › Plugins only shows permissions (capabilities).
 
 - **Launch** — default Skip/Resume toggles, suppress the skip warning, shell program and args
 - **Agents** — per-agent skip/resume flag overrides, extra launch args, custom agents (icons picked from a local image)
-- **Terminal** — hyperlink colour, font family and size
+- **Terminal** — font family and size
 
 The Rust component pushes a `settings` message to the panel on open and
 whenever settings change. The bridge applies them to the dropdown, command
@@ -161,5 +172,5 @@ are built from each agent's `install` spec exactly as in the VSC port.
 
 Known divergences from IDEA / VS Code:
 - Ctrl+T / Esc are passed to xterm as raw bytes (no IDE-level key interception).
-- The hyperlink colour and font size settings are exposed but only partially
-  applied inside the bundled xterm panel.
+- Link colours come from the agent's own ANSI output; xterm.js does not expose
+  a separate hyperlink colour setting.
