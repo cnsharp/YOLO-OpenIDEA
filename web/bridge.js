@@ -18,6 +18,9 @@
   const sessions = new Map();
   const state = {};
   let sessionSeq = 0;
+  // The WASM PtyStore outlives this page (sessions survive web-view reloads),
+  // so a per-page counter alone would reuse `s1` and collide with a live PTY.
+  const sessionEpoch = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   let lastSessionId = ''; // drop target: most recently launched terminal
   let themeTick = 0;
   let catalogRefreshRequested = false;
@@ -189,7 +192,7 @@
     }
     const cmdLine = [agent.command, ...args].map(shellQuote).join(' ');
 
-    const id = 's' + (++sessionSeq);
+    const id = 's' + sessionEpoch + '-' + (++sessionSeq);
     lastSessionId = id;
     const cols = clampInt(msg.cols, 2, 500, 100);
     const rows = clampInt(msg.rows, 1, 500, 28);

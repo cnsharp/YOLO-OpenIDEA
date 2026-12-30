@@ -87,7 +87,10 @@ pub fn spawn(text: &str, ctx: &Invocation, store: &mut PtyStore) {
     let rows = v.get("rows").and_then(Value::as_u64).unwrap_or(28) as u32;
 
     if store.ptys.contains_key(&sid) {
-        // Already running — ignore duplicate spawn.
+        // Don't silently drop a spawn: the panel already created a terminal tab,
+        // so an empty tab with a blinking cursor would look like a hung launch.
+        // Report it so the bridge can show a banner and fall back to the IDE PTY.
+        err_msg(&sid, &format!("session {sid} is already running"));
         return;
     }
 
